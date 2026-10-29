@@ -1,0 +1,49 @@
+.TH HAVORA-ANTIVIRUS 8 "2026-10-30" "havora-antivirus 0.1.0" "Havora Workspace"
+.SH NAME
+havora-antivirus \- Virenscanner ClamAV auf Havora-Servern
+.SH SYNOPSIS
+.B havora-antivirus
+.RB { fangfrisch | status " [" \-\-json ] | scan
+.IR DATEI ...
+.RB | ping | reload }
+.SH BESCHREIBUNG
+Das Modul
+.B antivirus
+betreibt ClamAV rootless beim Dienstnutzer
+.BR hv-antivirus :
+.B havora-antivirus-freshclam
+hält die offiziellen Signaturen aktuell,
+.B havora-antivirus-clamd
+nimmt Scans anderer Module auf 127.0.0.1:3310 entgegen. Die Signaturen liegen
+in /srv/hv/antivirus/db. Ob ClamAV läuft, steht in der Antwortdatei unter
+.BR antivirus.enabled .
+.SH BEFEHLE
+.TP
+.B fangfrisch
+Ruft die Zusatzsignaturen aus /srv/hv/antivirus/etc/fangfrisch.conf ab
+(Timer
+.BR havora-antivirus-fangfrisch.timer ,
+als hv-antivirus). Ist ClamAV abgeschaltet oder keine Quelle aktiviert, tut
+der Befehl nichts. Ergebnis in /srv/hv/antivirus/fangfrisch/state.json.
+.TP
+.BR status " [" \-\-json ]
+Checkmk-Local-Check (/usr/lib/check_mk_agent/local/havora-antivirus):
+clamd erreichbar, Alter der täglichen Signaturen (WARN ab 48 h, CRIT ab 96 h),
+letzter fehlerfreier Lauf von fangfrisch (WARN ab 12 h, CRIT ab 48 h). Mit
+.B \-\-json
+als JSON-Dokument.
+.TP
+.BI scan " DATEI" ...
+Schickt Dateien (\- für stdin) per INSTREAM an clamd. Rückgabewert 0 sauber,
+1 Fund, 2 Fehler.
+.TP
+.B ping
+Prüft, ob clamd antwortet.
+.TP
+.B reload
+clamd lädt die Signaturen sofort neu (sonst spätestens nach 10 Minuten).
+.SH DATEIEN
+/etc/havora/antivirus.env, /srv/hv/antivirus/etc/{clamd,freshclam,fangfrisch}.conf
+.SH SIEHE AUCH
+.BR havora (8),
+.BR fangfrisch (1)

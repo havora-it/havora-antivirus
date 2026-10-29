@@ -1,0 +1,435 @@
+#!/usr/bin/python3
+"""havora-antivirus: Virenscanner ClamAV auf Havora-Servern.
+
+  fangfrisch   Zusatzsignaturen abrufen (Timer havora-antivirus-fangfrisch,
+               als hv-antivirus); tut nichts, wenn ClamAV abgeschaltet ist
+  status       Checkmk-Local-Check (Signaturalter, clamd, Zusatzsignaturen),
+               mit --json als JSON-Dokument
+  scan DATEI…  Dateien an clamd schicken (INSTREAM über 127.0.0.1:3310);
+               Rückgabe 0 sauber, 1 Fund, 2 Fehler
+  ping         clamd erreichbar?
+  reload       clamd lädt die Signaturen sofort neu (sonst nach SelfCheck)
+
+Nur Standardbibliothek. Pfade lassen sich für Tests mit HAVORA_ANTIVIRUS_ROOT
+verschieben, fangfrisch mit HAVORA_ANTIVIRUS_FANGFRISCH ersetzen, Adresse von
+clamd mit HAVORA_ANTIVIRUS_CLAMD (host:port).
+"""
+
+import argparse
+import datetime
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+VERSION = "0.1.0"
+ROOT = Path(os.environ.get("HAVORA_ANTIVIRUS_ROOT", "/"))
+FANGFRISCH = os.environ.get("HAVORA_ANTIVIRUS_FANGFRISCH", "fangfrisch")
+CLAMD = os.environ.get("HAVORA_ANTIVIRUS_CLAMD", "127.0.0.1:3310")
+
+ENV_FILE = "/etc/havora/antivirus.env"
+DEFAULT_HOME = "/srv/hv/antivirus"
+TIMEOUT = 10                    # Sekunden für Verbindungen zu clamd
+CHUNK = 1 << 16                 # INSTREAM-Blockgröße
+# Schwellen in Stunden: Alter der täglichen Signaturen (Cisco veröffentlicht
+# mehrmals täglich) und letzter fehlerfreier Lauf von fangfrisch
+SIGNATURE_AGE = (48, 96)
+EXTRA_AGE = (12, 48)
+OK, WARN, CRIT, UNKNOWN = 0, 1, 2, 3
+STATE_NAMES = {OK: "OK", WARN: "WARN", CRIT: "CRIT", UNKNOWN: "UNKNOWN"}
+DATABASES = ("main", "daily", "bytecode")
+
+
+class Error(Exception):
+    pass
+
+
+def path(p):
+    return ROOT / str(p).lstrip("/")
+
+
+def settings():
+    """Inhalt von /etc/havora/antivirus.env; None, solange havora apply nicht lief."""
+    try:
+        text = path(ENV_FILE).read_text()
+    except FileNotFoundError:
+        return None
+    values = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return {
+        "enabled": values.get("HAVORA_ANTIVIRUS_ENABLED", "1") == "1",
+        "answered": values.get("HAVORA_ANTIVIRUS_ANSWERED", "1") == "1",
+        "home": values.get("HAVORA_ANTIVIRUS_HOME", DEFAULT_HOME),
+    }
+
+
+# --- Signaturen ---------------------------------------------------------------
+
+def cvd_header(file):
+    """Kopf einer .cvd/.cld-Datei (512 Byte, ClamAV-VDB:…) als dict; None, wenn unlesbar."""
+    try:
+        with open(file, "rb") as f:
+            head = f.read(512)
+    except OSError:
+        return None
+    text = head.split(b"\0", 1)[0].decode("ascii", "replace").strip()
+    fields = text.split(":")
+    if len(fields) < 9 or fields[0] != "ClamAV-VDB":
+        return None
+    try:
+        version, sigs = int(fields[2]), int(fields[3])
+    except ValueError:
+        return None
+    built = None
+    if fields[-1].strip().isdigit():
+        built = int(fields[-1].strip())
+    else:
+        # z. B. "29 Oct 2026 06-24 +0000"
+        try:
+            built = int(datetime.datetime.strptime(fields[1], "%d %b %Y %H-%M %z").timestamp())
+        except ValueError:
+            pass
+    return {"version": version, "signatures": sigs, "built": built, "file": Path(file).name}
+
+
+def databases(db_dir):
+    """Je Datenbank (main, daily, bytecode) der Kopf der neueren Datei (.cvd oder .cld)."""
+    result = {}
+    for name in DATABASES:
+        heads = [h for h in (cvd_header(Path(db_dir) / f"{name}.{ext}") for ext in ("cvd", "cld")) if h]
+        result[name] = max(heads, key=lambda h: h["version"]) if heads else None
+    return result
+
+
+def extra_files(db_dir):
+    """Zusatzsignaturen im Verzeichnis (alles außer den offiziellen Datenbanken)."""
+    skip = {f"{n}.{e}" for n in DATABASES for e in ("cvd", "cld")}
+    try:
+        entries = sorted(Path(db_dir).iterdir())
+    except OSError:
+        return []
+    return [p.name for p in entries if p.is_file() and p.name not in skip
+            and not p.name.startswith(".") and not p.name.endswith((".sign", ".dat"))
+            and not p.name.startswith("tmp.")]
+
+
+# --- clamd --------------------------------------------------------------------
+
+def _address():
+    host, _, port = CLAMD.rpartition(":")
+    return host or "127.0.0.1", int(port)
+
+
+def command(cmd, timeout=TIMEOUT):
+    """Einfacher Befehl an clamd (PING, VERSION) im z-Format; Antwort ohne \\0."""
+    with socket.create_connection(_address(), timeout=timeout) as s:
+        s.sendall(b"z" + cmd.encode() + b"\0")
+        return _read_reply(s)
+
+
+def _read_reply(s):
+    data = b""
+    while not data.endswith(b"\0"):
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    return data.rstrip(b"\0").decode("utf-8", "replace").strip()
+
+
+def scan_stream(stream, timeout=120):
+    """Inhalt an clamd (INSTREAM); gibt die Antwort zurück, z. B. 'stream: Eicar-Test-Signature FOUND'."""
+    with socket.create_connection(_address(), timeout=timeout) as s:
+        s.sendall(b"zINSTREAM\0")
+        while True:
+            chunk = stream.read(CHUNK)
+            if not chunk:
+                break
+            s.sendall(struct.pack("!L", len(chunk)) + chunk)
+        s.sendall(struct.pack("!L", 0))
+        return _read_reply(s)
+
+
+def parse_reply(reply):
+    """('clean'|'found'|'error', Text) aus einer Antwort von clamd."""
+    text = reply.split(":", 1)[1].strip() if ":" in reply else reply
+    if text.endswith(" FOUND"):
+        return "found", text[:-len(" FOUND")]
+    if text == "OK":
+        return "clean", ""
+    return "error", text.removesuffix(" ERROR")
+
+
+# --- fangfrisch ----------------------------------------------------------------
+
+def enabled_sources(conf_file):
+    """Abschnitte mit enabled = yes in fangfrisch.conf."""
+    import configparser
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(Path(conf_file).read_text())
+    except (OSError, configparser.Error):
+        return []
+    return [s for s in parser.sections()
+            if parser.get(s, "enabled", fallback="no").strip().lower() in ("yes", "true", "on", "1")]
+
+
+def state_file(home):
+    return path(home) / "fangfrisch" / "state.json"
+
+
+def read_state(home):
+    try:
+        return json.loads(state_file(home).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(home, state):
+    target = state_file(home)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".state.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, target)
+
+
+def problems(output):
+    """Zeilen der Ausgabe von fangfrisch, die auf Fehler deuten (fangfrisch endet immer mit 0)."""
+    markers = ("ERROR", "WARNING", "CRITICAL", "Traceback", "Exception")
+    return [line.strip() for line in output.splitlines() if any(m in line for m in markers)]
+
+
+def run_fangfrisch(now=None):
+    conf = settings()
+    if conf is None:
+        print("havora-antivirus: noch nicht eingerichtet (havora apply)")
+        return 0
+    if not conf["enabled"]:
+        print("havora-antivirus: ClamAV abgeschaltet (antivirus.enabled: false), nichts zu tun")
+        return 0
+    home = conf["home"]
+    conf_file = path(home) / "etc" / "fangfrisch.conf"
+    sources = enabled_sources(conf_file)
+    state = read_state(home)
+    now = int(now or time.time())
+    state.update(last_run=now, sources=sources)
+    if not sources:
+        state.update(ok=True, text="keine Quellen aktiviert", last_ok=now)
+        write_state(home, state)
+        print("havora-antivirus: keine Quellen für Zusatzsignaturen aktiviert")
+        return 0
+    db = path(home) / "fangfrisch" / "db.sqlite"
+    found = []
+    try:
+        if not db.exists():
+            db.parent.mkdir(parents=True, exist_ok=True)
+            result = subprocess.run([FANGFRISCH, "--conf", str(conf_file), "initdb"],
+                                    capture_output=True, text=True, timeout=300)
+            found += problems(result.stdout + result.stderr)
+            if result.returncode != 0:
+                found.append(f"initdb: Rückgabewert {result.returncode}")
+        result = subprocess.run([FANGFRISCH, "--conf", str(conf_file), "refresh"],
+                                capture_output=True, text=True, timeout=1800)
+        output = result.stdout + result.stderr
+        sys.stdout.write(output)
+        found += problems(output)
+        if result.returncode != 0:
+            found.append(f"refresh: Rückgabewert {result.returncode}")
+    except (OSError, subprocess.SubprocessError) as e:
+        found.append(f"fangfrisch nicht ausführbar: {e}")
+    if found:
+        state.update(ok=False, text=found[0][:300])
+        write_state(home, state)
+        print(f"havora-antivirus: fangfrisch mit Fehlern: {found[0]}", file=sys.stderr)
+        return 1
+    state.update(ok=True, text=f"{len(sources)} Quelle(n): {', '.join(sources)}", last_ok=now)
+    write_state(home, state)
+    return 0
+
+
+# --- status ----------------------------------------------------------------------
+
+def _hours(seconds):
+    return seconds / 3600
+
+
+def checks(now=None, clamd=None):
+    """Liste von (id, Zustand, Dienst, Text, Metriken); Zustand 0–3 oder "P"."""
+    now = now or time.time()
+    conf = settings()
+    if conf is None:
+        return [("antivirus", UNKNOWN, "Virenscanner", "noch nicht eingerichtet (havora apply)", "-")]
+    if not conf["enabled"]:
+        return [("antivirus", OK, "Virenscanner", "abgeschaltet (antivirus.enabled: false)", "-")]
+    home = conf["home"]
+    db_dir = path(home) / "db"
+    note = "" if conf["answered"] else "; Entscheidung fehlt (antivirus.enabled)"
+    result = []
+
+    # clamd: erreichbar, geladene Version
+    try:
+        version = (clamd or command)("VERSION")
+        result.append(("clamd", OK, "Virenscanner", f"clamd: {version}{note}", "-"))
+    except OSError as e:
+        result.append(("clamd", CRIT, "Virenscanner", f"clamd auf {CLAMD} nicht erreichbar: {e}{note}", "-"))
+
+    # Offizielle Signaturen: Alter der täglichen Datenbank
+    dbs = databases(db_dir)
+    missing = [n for n in ("main", "daily") if dbs[n] is None]
+    if missing:
+        result.append(("signatures", CRIT, "Virenscanner Signaturen",
+                       f"fehlt in {db_dir}: {', '.join(missing)} (freshclam)", "-"))
+    else:
+        daily = dbs["daily"]
+        if daily["built"] is None:
+            result.append(("signatures", UNKNOWN, "Virenscanner Signaturen",
+                           f"daily {daily['version']}: Erstellungszeit unbekannt", "-"))
+        else:
+            age = max(_hours(now - daily["built"]), 0)
+            built = datetime.datetime.fromtimestamp(daily["built"], datetime.timezone.utc)
+            text = (f"daily {daily['version']} vom {built:%Y-%m-%d %H:%M} UTC ({age:.0f} h), "
+                    f"main {dbs['main']['version']}, "
+                    f"{sum(d['signatures'] for d in dbs.values() if d)} Signaturen")
+            result.append(("signatures", "P", "Virenscanner Signaturen", text,
+                           f"age_hours={age:.1f};{SIGNATURE_AGE[0]};{SIGNATURE_AGE[1]}"))
+
+    # Zusatzsignaturen (fangfrisch)
+    sources = enabled_sources(path(home) / "etc" / "fangfrisch.conf")
+    state = read_state(home)
+    files = extra_files(db_dir)
+    if not sources:
+        result.append(("extra", OK, "Virenscanner Zusatzsignaturen", "keine Quellen aktiviert", "files=0"))
+    elif not state.get("last_ok"):
+        text = state.get("text") or "noch kein Lauf"
+        state_ = CRIT if state.get("last_run") and now - state["last_run"] > EXTRA_AGE[1] * 3600 else WARN
+        result.append(("extra", state_, "Virenscanner Zusatzsignaturen",
+                       f"noch kein fehlerfreier Lauf ({text})", f"files={len(files)}"))
+    else:
+        age = max(_hours(now - state["last_ok"]), 0)
+        text = f"{', '.join(sources)}: {len(files)} Datei(en), letzter fehlerfreier Lauf vor {age:.1f} h"
+        if not state.get("ok", True):
+            text += f"; letzter Lauf mit Fehler: {state.get('text')}"
+        result.append(("extra", "P", "Virenscanner Zusatzsignaturen", text,
+                       f"age_hours={age:.1f};{EXTRA_AGE[0]};{EXTRA_AGE[1]}|files={len(files)}"))
+    return result
+
+
+def checkmk_lines(entries):
+    return [f'{state} "Havora {service}" {metrics} {text}' for _, state, service, text, metrics in entries]
+
+
+def _state(state, metrics):
+    """Zustand 0–3; bei "P" wie Checkmk aus den Schwellen (Wert;warn;crit)."""
+    if state != "P":
+        return state
+    result = OK
+    for item in ([] if metrics == "-" else metrics.split("|")):
+        _, _, values = item.partition("=")
+        parts = (values.split(";") + ["", "", ""])[:3]
+        try:
+            value = float(parts[0])
+        except ValueError:
+            continue
+        if parts[2] and value >= float(parts[2]):
+            result = max(result, CRIT)
+        elif parts[1] and value >= float(parts[1]):
+            result = max(result, WARN)
+    return result
+
+
+def document(entries, now=None):
+    conf = settings()
+    items = []
+    for key, state, service, text, metrics in entries:
+        real = _state(state, metrics)
+        items.append({"id": key, "name": service, "state": real, "state_text": STATE_NAMES[real],
+                      "text": text, "metrics": metrics})
+    home = (conf or {}).get("home", DEFAULT_HOME)
+    dbs = databases(path(home) / "db")
+    worst = max((i["state"] for i in items), default=OK)
+    return {
+        "version": VERSION,
+        "time": datetime.datetime.fromtimestamp(now or time.time(), datetime.timezone.utc).isoformat(timespec="seconds"),
+        "enabled": None if conf is None else conf["enabled"],
+        "answered": None if conf is None else conf["answered"],
+        "state": worst, "state_text": STATE_NAMES[worst],
+        "checks": items,
+        "databases": dbs,
+        "extra": read_state(home),
+    }
+
+
+# --- CLI -----------------------------------------------------------------------
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="havora-antivirus", description="Virenscanner ClamAV auf Havora-Servern")
+    p.add_argument("--version", action="version", version=f"havora-antivirus {VERSION}")
+    sub = p.add_subparsers(dest="command", required=True, metavar="BEFEHL")
+    sub.add_parser("fangfrisch", help="Zusatzsignaturen abrufen (Timer)")
+    s = sub.add_parser("status", help="Checkmk-Local-Check bzw. JSON")
+    s.add_argument("--json", action="store_true", help="als JSON-Dokument")
+    s = sub.add_parser("scan", help="Dateien an clamd schicken")
+    s.add_argument("files", nargs="+", metavar="DATEI", help="Datei oder - für stdin")
+    sub.add_parser("ping", help="clamd erreichbar?")
+    sub.add_parser("reload", help="Signaturen in clamd sofort neu laden")
+    args = p.parse_args(argv)
+
+    if args.command == "fangfrisch":
+        return run_fangfrisch()
+    if args.command == "status":
+        entries = checks()
+        if args.json:
+            print(json.dumps(document(entries), ensure_ascii=False, indent=2))
+        else:
+            print("\n".join(checkmk_lines(entries)))
+        return 0
+    if args.command in ("ping", "reload"):
+        try:
+            reply = command(args.command.upper())
+        except OSError as e:
+            print(f"clamd auf {CLAMD} nicht erreichbar: {e}", file=sys.stderr)
+            return 2
+        print(reply)
+        return 0 if reply == {"ping": "PONG", "reload": "RELOADING"}[args.command] else 2
+    if args.command == "scan":
+        worst = 0
+        for name in args.files:
+            try:
+                if name == "-":
+                    reply = scan_stream(sys.stdin.buffer)
+                else:
+                    with open(name, "rb") as f:
+                        reply = scan_stream(f)
+            except OSError as e:
+                print(f"{name}: FEHLER {e}")
+                worst = max(worst, 2)
+                continue
+            kind, text = parse_reply(reply)
+            if kind == "found":
+                print(f"{name}: {text} GEFUNDEN")
+                worst = max(worst, 1)
+            elif kind == "clean":
+                print(f"{name}: OK")
+            else:
+                print(f"{name}: FEHLER {text}")
+                worst = max(worst, 2)
+        return worst
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Error as e:
+        print(f"havora-antivirus: {e}", file=sys.stderr)
+        sys.exit(2)
