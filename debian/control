@@ -1,0 +1,27 @@
+Source: havora-antivirus
+Section: admin
+Priority: optional
+Maintainer: Thorsten Spille <thorsten.spille@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://code.bashclub.org/freehold-office/freehold-antivirus
+Vcs-Git: https://code.bashclub.org/freehold-office/freehold-antivirus.git
+Vcs-Browser: https://code.bashclub.org/freehold-office/freehold-antivirus
+Rules-Requires-Root: no
+
+Package: havora-antivirus
+Architecture: all
+Depends: fangfrisch,
+         havora-core (>= 0.8.0),
+         havora-host (>= 0.5.0),
+         podman,
+         python3,
+         ${misc:Depends}
+Description: Havora Workspace – Virenscanner (ClamAV, fangfrisch)
+ Modul antivirus für havora: ClamAV als rootless Quadlets des Dienstnutzers
+ hv-antivirus. clamd nimmt Scans der anderen Module auf 127.0.0.1:3310
+ entgegen, freshclam hält die offiziellen Signaturen aktuell, fangfrisch
+ (Timer auf dem Host) lädt frei verfügbare Zusatzsignaturen.
+ .
+ Ob ClamAV läuft, entscheidet der Kunde (antivirus.enabled; Bedarf etwa
+ 1–1,5 GB RAM). Signaturalter und Zustand meldet ein Checkmk-Local-Check.

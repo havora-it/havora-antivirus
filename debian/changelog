@@ -1,0 +1,16 @@
+havora-antivirus (0.1.0) unstable; urgency=medium
+
+  * Erste Fassung: Modul antivirus mit ClamAV als rootless Quadlets des
+    Dienstnutzers hv-antivirus (havora-antivirus-freshclam,
+    havora-antivirus-clamd, Image havora-antivirus/clamav 1.5), clamd auf
+    127.0.0.1:3310, Signaturen im Dataset antivirus/db.
+  * Schalter antivirus.enabled ohne Standardwert: Der Kunde entscheidet;
+    ohne Antwort läuft ClamAV und validate, apply und status warnen.
+  * Zusatzsignaturen per fangfrisch (Debian-Paket, Timer
+    havora-antivirus-fangfrisch): Sanesecurity standardmäßig an (nur
+    gepflegte Dateien), URLhaus, SecuriteInfo und InterServer nur auf
+    Wunsch mit eigenem Zugang des Kunden.
+  * havora-antivirus status (Checkmk-Local-Check, --json): Signaturalter,
+    clamd, Zusatzsignaturen; havora-antivirus scan und ping.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 12:00:00 +0100

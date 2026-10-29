@@ -1,0 +1,27 @@
+[Unit]
+Description=Havora Workspace: Zusatzsignaturen für ClamAV abrufen (fangfrisch)
+Documentation=man:havora-antivirus(8) man:fangfrisch(1)
+After=network-online.target
+Wants=network-online.target
+# Schalter und Pfade schreibt havora apply; Signaturen nur im eingehängten
+# Dataset antivirus/db
+ConditionPathExists=/etc/havora/antivirus.env
+ConditionPathIsMountPoint=/srv/hv/antivirus/db
+
+[Service]
+Type=oneshot
+User=hv-antivirus
+ExecStart=/usr/sbin/havora-antivirus fangfrisch
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=/srv/hv/antivirus/db /srv/hv/antivirus/fangfrisch
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=256M

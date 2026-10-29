@@ -1,0 +1,3 @@
+sbin/havora-antivirus usr/sbin
+share/checkmk/havora-antivirus usr/lib/check_mk_agent/local
+module/* usr/share/havora/modules/antivirus
