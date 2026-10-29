@@ -1,0 +1,16 @@
+# Von havora verwaltet (Modul antivirus); Änderungen in der Antwortdatei.
+# freshclam im Container havora-antivirus-freshclam, siehe freshclam.conf(5).
+DatabaseDirectory /var/lib/clamav
+Foreground yes
+LogTime no
+{% if config.antivirus.freshclam.private_mirror is defined %}
+# Privater Mirror (z. B. cvdupdate); Cisco empfiehlt ihn ab mehr als 10
+# Servern in einem Netz
+PrivateMirror {{ config.antivirus.freshclam.private_mirror }}
+{% else %}
+DatabaseMirror database.clamav.net
+{% endif %}
+# Abrufe am Tag (Cisco begrenzt je IP-Adresse)
+Checks {{ config.antivirus.freshclam.checks }}
+Bytecode yes
+TestDatabases yes

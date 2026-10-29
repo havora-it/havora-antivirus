@@ -1,0 +1,44 @@
+# freshclam: offizielle Signaturen von ClamAV (database.clamav.net bzw. dem
+# privaten Mirror aus antivirus.freshclam.private_mirror) nach
+# /srv/hv/antivirus/db. Gesund, sobald die Datenbank vollständig ist; erst
+# dann startet clamd. Beim ersten Start lädt freshclam etwa 120 MB.
+[Unit]
+Description=Havora: Signaturen für den Virenscanner (freshclam)
+Wants=network-online.target
+After=network-online.target
+# Nur mit eingehängtem Dataset antivirus/db
+ConditionPathIsMountPoint=%h/db
+
+[Container]
+Image=registry.havora-it.de/havora-antivirus/clamav:1.5
+ContainerName=havora-antivirus-freshclam
+# Als hv-antivirus statt als root im Container: freshclam wechselt sonst
+# den Nutzer (scheitert ohne Capabilities), und die Dateien gehören auf dem
+# Host hv-antivirus (fangfrisch schreibt in dasselbe Verzeichnis)
+UserNS=keep-id
+Entrypoint=freshclam
+Exec=--daemon --foreground --stdout --config-file=/etc/havora/freshclam.conf
+Volume=%h/db:/var/lib/clamav
+Volume=%h/etc/freshclam.conf:/etc/havora/freshclam.conf:ro
+Environment=TZ={{ config.customer.timezone }}
+NoNewPrivileges=true
+DropCapability=all
+# Ohne Shell-Variablen ($ ersetzte systemd)
+HealthCmd=/bin/sh -c 'cd /var/lib/clamav && ls main.c[vl]d daily.c[vl]d bytecode.c[vl]d'
+HealthInterval=30s
+HealthStartPeriod=10m
+HealthRetries=3
+Notify=healthy
+HealthOnFailure=kill
+AutoUpdate=registry
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+# Erster Download bei langsamer Leitung
+TimeoutStartSec=900
+MemoryHigh=384M
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

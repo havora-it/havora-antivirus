@@ -1,0 +1,43 @@
+# clamd: Scan-Dienst für die anderen Module (Mail, Dateiablage) auf
+# 127.0.0.1:3310 (Protokoll von clamd, z. B. INSTREAM). Liest die
+# Signaturen von freshclam und fangfrisch nur und lädt sie nach Änderungen
+# selbst neu (SelfCheck). Bedarf etwa 1–1,5 GB RAM.
+[Unit]
+Description=Havora: Virenscanner (clamd)
+Wants=havora-antivirus-freshclam.service
+# freshclam ist erst gesund (aktiv), wenn die Datenbank vollständig ist
+After=havora-antivirus-freshclam.service
+ConditionPathIsMountPoint=%h/db
+
+[Container]
+Image=registry.havora-it.de/havora-antivirus/clamav:1.5
+ContainerName=havora-antivirus-clamd
+UserNS=keep-id
+Entrypoint=clamd
+Exec=--foreground --config-file=/etc/havora/clamd.conf
+Volume=%h/db:/var/lib/clamav:ro
+Volume=%h/etc/clamd.conf:/etc/havora/clamd.conf:ro
+# Nur lokal: andere Module erreichen clamd über 127.0.0.1
+PublishPort=127.0.0.1:3310:3310/tcp
+Environment=TZ={{ config.customer.timezone }}
+NoNewPrivileges=true
+DropCapability=all
+HealthCmd=/usr/local/bin/clamdcheck.sh
+HealthInterval=30s
+HealthStartPeriod=5m
+HealthRetries=3
+Notify=healthy
+HealthOnFailure=kill
+AutoUpdate=registry
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=600
+# Gemessen: etwa 1 GB mit den offiziellen Signaturen, dazu die
+# Zusatzsignaturen; Neuladen ohne zweite Kopie (ConcurrentDatabaseReload no)
+MemoryHigh=1536M
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

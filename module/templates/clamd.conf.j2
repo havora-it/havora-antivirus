@@ -1,0 +1,24 @@
+# Von havora verwaltet (Modul antivirus); Änderungen in der Antwortdatei.
+# clamd im Container havora-antivirus-clamd, Protokoll siehe clamd(8).
+Foreground yes
+# Ohne LogFile schreibt clamd nach stdout (Journal des Dienstnutzers)
+LogTime no
+LogClean no
+ExtendedDetectionInfo yes
+DatabaseDirectory /var/lib/clamav
+# Nur im Container; veröffentlicht ist der Port nur auf 127.0.0.1
+TCPSocket 3310
+TCPAddr 0.0.0.0
+MaxConnectionQueueLength 30
+MaxThreads 10
+# Neue Signaturen (freshclam, fangfrisch) alle 10 Minuten übernehmen
+SelfCheck 600
+# Neuladen ohne zweite Kopie der Datenbank im Speicher; Scans warten so
+# lange (einige Sekunden)
+ConcurrentDatabaseReload no
+StreamMaxLength {{ config.antivirus.limits.max_file_size_mb }}M
+MaxFileSize {{ config.antivirus.limits.max_file_size_mb }}M
+MaxScanSize {{ config.antivirus.limits.max_scan_size_mb }}M
+# Verschlüsselte Archive und Dokumente melden (Heuristics.Encrypted.*)
+AlertEncrypted {{ "yes" if config.antivirus.limits.alert_encrypted else "no" }}
+Bytecode yes

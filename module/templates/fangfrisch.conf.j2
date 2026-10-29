@@ -1,0 +1,66 @@
+{% set extra = config.antivirus.extra_signatures %}
+# Von havora verwaltet (Modul antivirus); Änderungen in der Antwortdatei
+# (antivirus.extra_signatures). fangfrisch(1), gestartet vom Timer
+# havora-antivirus-fangfrisch als hv-antivirus. Lizenzen der Quellen:
+# freehold-docs, architektur/lizenzen.md.
+[DEFAULT]
+db_url = sqlite:///{{ home }}/fangfrisch/db.sqlite
+local_directory = {{ home }}/db
+log_level = WARNING
+# clamd übernimmt neue Dateien selbst (SelfCheck alle 10 Minuten)
+on_update_exec =
+
+[sanesecurity]
+enabled = {{ "yes" if extra.sanesecurity else "no" }}
+prefix = {{ extra.sanesecurity_mirror }}
+# Nicht mehr gepflegt, leere Platzhalter bzw. Bezahlprodukt (Stand 2026-10)
+url_bofhland_cracked_url = disabled
+url_bofhland_malware_attach = disabled
+url_bofhland_malware_url = disabled
+url_bofhland_phishing_url = disabled
+url_hackingteam = disabled
+url_malwareexpert_fp = disabled
+url_malwareexpert_hdb = disabled
+url_malwareexpert_ldb = disabled
+url_malwareexpert_ndb = disabled
+url_malwarehash = disabled
+url_phishtank = disabled
+url_spamattach = disabled
+url_spearl = disabled
+url_winnow_attachments = disabled
+url_winnow_bad_cw = disabled
+url_winnow_extended_malware = disabled
+url_winnow_extended_malware_links = disabled
+url_winnow_malware = disabled
+url_winnow_malware_links = disabled
+url_winnow_phish_complete_url = disabled
+url_winnow_spam_complete = disabled
+
+[urlhaus]
+{% if extra.urlhaus is defined %}
+enabled = yes
+auth_key = {{ secret(extra.urlhaus.auth_key[7:]) }}
+# Neue Adresse mit Auth-Key (die alte in fangfrisch 1.9.0 liefert 410)
+url_urlhaus = https://urlhaus-api.abuse.ch/v2/files/exports/${auth_key}/urlhaus_clamav.ndb
+filename_urlhaus = urlhaus.ndb
+interval = 30m
+# abuse.ch liefert keine Prüfsumme zur Datei
+integrity_check = disabled
+{% else %}
+enabled = no
+{% endif %}
+
+[securiteinfo]
+{% if extra.securiteinfo is defined %}
+enabled = yes
+customer_id = {{ secret(extra.securiteinfo.customer_id[7:]) }}
+{% else %}
+enabled = no
+{% endif %}
+
+[interserver]
+enabled = {{ "yes" if extra.interserver else "no" }}
+
+[malwarepatrol]
+# Kostenloser Plan seit 2024-10 eingestellt
+enabled = no
