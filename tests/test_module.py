@@ -135,6 +135,8 @@ def test_freshclam_quadlet():
     assert "Volume=%h/db:/var/lib/clamav\n" in content
     assert setting(content, "Entrypoint") == "freshclam"
     assert "--daemon" in setting(content, "Exec")
+    # Spitze im E2E 540 MB
+    assert setting(content, "MemoryHigh") == "640M" and setting(content, "MemoryMax") == "768M"
 
 
 def test_clamd_conf():
@@ -185,15 +187,23 @@ def test_fangfrisch_defaults():
 def test_fangfrisch_optional_sources():
     f = fangfrisch(config({"enabled": True, "extra_signatures": {
         "sanesecurity": False, "urlhaus": {"auth_key": "secret:urlhaus_key"},
-        "securiteinfo": {"customer_id": "secret:si_id"}, "interserver": True,
+        "securiteinfo": {"enabled": True, "customer_id": "secret:si_id"}, "interserver": True,
         "malwarepatrol": {"receipt": "secret:mp_receipt"}}}))
     assert f.get("sanesecurity", "enabled") == "no"
     assert f.get("urlhaus", "enabled") == "yes" and f.get("urlhaus", "auth_key") == "geheim-urlhaus_key"
     assert "${auth_key}" in f.get("urlhaus", "url_urlhaus")
-    assert f.get("securiteinfo", "customer_id") == "geheim-si_id"
+    assert f.get("securiteinfo", "enabled") == "yes" and f.get("securiteinfo", "customer_id") == "geheim-si_id"
     assert f.get("interserver", "enabled") == "yes"
     assert f.get("malwarepatrol", "enabled") == "yes" and f.get("malwarepatrol", "receipt") == "geheim-mp_receipt"
     assert f.get("malwarepatrol", "product") == "8"
+
+
+def test_fangfrisch_securiteinfo_switch_off():
+    # Token eingetragen, Schalter aus (Standard): Quelle bleibt aus
+    f = fangfrisch(config({"enabled": True, "extra_signatures": {"securiteinfo": {"customer_id": "secret:si_id"}}}))
+    assert f.get("securiteinfo", "enabled") == "no" and not f.has_option("securiteinfo", "customer_id")
+    assert not list(jsonschema.Draft202012Validator(SECTION).iter_errors(
+        {"extra_signatures": {"securiteinfo": {"enabled": False}}}))
 
 
 @pytest.mark.skipif(shutil.which("fangfrisch") is None, reason="fangfrisch nicht installiert")
@@ -260,6 +270,8 @@ def test_schema():
                 {"extra_signatures": {"urlhaus": {"auth_key": "klartext"}}},
                 {"extra_signatures": {"urlhaus": {}}},
                 {"extra_signatures": {"malwarepatrol": True}},
+                {"extra_signatures": {"securiteinfo": {"enabled": True}}},
+                {"extra_signatures": {"securiteinfo": {"enabled": True, "customer_id": "klartext"}}},
                 {"extra_signatures": {"sanesecurity_mirror": "http://unsicher.example.org/"}},
                 {"unbekannt": 1}):
         assert list(validator.iter_errors(bad)), bad
