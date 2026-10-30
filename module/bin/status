@@ -1,0 +1,4 @@
+#!/bin/sh
+# Dienste „Virenscanner“ und „Virensignaturen“ für havora status
+# (module.yaml: status_checks), siehe havora-antivirus(8)
+exec /usr/sbin/havora-antivirus status
