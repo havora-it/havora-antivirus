@@ -1,3 +1,14 @@
+havora-antivirus (0.3.1) unstable; urgency=medium
+
+  * Fehlt antivirus.enabled, warnt nur noch „Havora Virenscanner“; der
+    Hinweis des Moduls hat Stufe info (keine zweite WARN unter
+    „Konfiguration“).
+  * README: SecuriteInfo zählt IPs (ein Server = 1 IP, bei Dualstack bis
+    2); URLhaus-Key kostenlos über abuse.ch, gewinnorientiert ggf.
+    Spamhaus-Abo (ToU §4.1).
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 21:00:00 +0100
+
 havora-antivirus (0.3.0) unstable; urgency=medium
 
   * SecuriteInfo als optionale Quelle mit eigenem Abo des Kunden: Schalter

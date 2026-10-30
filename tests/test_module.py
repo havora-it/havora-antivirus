@@ -250,6 +250,8 @@ def test_switch():
 def test_notice_without_answer():
     (notice,) = META["notices"]
     assert notice["path"] == "antivirus/enabled"
+    # Nur eine WARN (Havora Virenscanner), die Konfiguration warnt nicht doppelt
+    assert notice["level"] == "info"
     assert "1–1,5 GB RAM" in notice["message"]
     assert condition(notice["when"], config({}))
     assert not condition(notice["when"], config({"enabled": True}))

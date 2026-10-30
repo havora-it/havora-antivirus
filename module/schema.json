@@ -76,7 +76,7 @@
               "required": [
                 "auth_key"
               ],
-              "description": "URLhaus von abuse.ch (schädliche URLs). Kostenlos nur für nicht gewerbliche Zwecke; gewerbliche Nutzung braucht ein Abo des Kunden (Spamhaus). Nur mit eigenem Auth-Key des Kunden.",
+              "description": "URLhaus von abuse.ch (schädliche URLs). Auth-Key kostenlos über ein abuse.ch-Konto; laut Terms of Use §4.1 kann gewinnorientierte Nutzung ein Spamhaus-Abo erfordern. Nur mit eigenem Auth-Key des Kunden.",
               "properties": {
                 "auth_key": {
                   "type": "string",

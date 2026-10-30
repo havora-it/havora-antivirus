@@ -26,10 +26,10 @@ antivirus:
   enabled: true        # oder false; bewusst ohne Standardwert
 ```
 
-- **Fehlt `enabled`**, läuft ClamAV trotzdem (nie stillschweigend aus). `havora validate` und `apply` melden `WARNUNG antivirus/enabled: …` mit dem RAM-Bedarf. `havora status` meldet `WARN Virenscanner: Kunde hat nicht entschieden (antivirus.enabled setzen)` (Checkmk: `1 "Havora Virenscanner" - Kunde hat nicht entschieden …`), dazu die Konfiguration als WARN, bis die Antwort eingetragen ist.
+- **Fehlt `enabled`**, läuft ClamAV trotzdem (nie stillschweigend aus). `havora validate` und `apply` melden `HINWEIS antivirus/enabled: …` mit dem RAM-Bedarf. `havora status` warnt genau einmal: `WARN Virenscanner: Kunde hat nicht entschieden (antivirus.enabled setzen)` (Checkmk: `1 "Havora Virenscanner" - Kunde hat nicht entschieden …`); „Konfiguration“ bleibt OK und nennt den Hinweis nur im Text.
 - **`false`**: `havora apply` stoppt und entfernt beide Container, der Socket verschwindet, der fangfrisch-Timer tut nichts. Signaturen und Konfiguration bleiben. Checkmk meldet `0 "Havora Virenscanner" - abgeschaltet (antivirus.enabled: false)`.
 
-**Frage im Installer (immer stellen):** Den Installer gibt es noch nicht, eine Liste seiner Fragen in freehold-docs auch nicht; deshalb steht die Frage hier. Er muss sie immer stellen, auch bei einer Antwortdatei ohne `antivirus.enabled`, und die Antwort eintragen:
+**Frage im Installer (immer stellen):** Den Installer gibt es noch nicht; die Frage steht in der Liste der Installer-Fragen in freehold-docs (`installer/fragen.md`). Er muss sie immer stellen, auch bei einer Antwortdatei ohne `antivirus.enabled`, und die Antwort eintragen:
 
 > Virenscanner ClamAV einschalten? Er prüft Mail-Anhänge und hochgeladene Dateien auf Schadsoftware und braucht etwa 1–1,5 GB Arbeitsspeicher. [J/n]
 
@@ -46,7 +46,7 @@ Jeder Server lädt direkt von der Quelle; Spille IT spiegelt nichts. Einzelheite
 |---|---|---|
 | ClamAV/Cisco Talos (freshclam) | an | vorgesehener Weg; höchstens stündlich, Begrenzung je IP |
 | Sanesecurity (`extra_signatures.sanesecurity`) | an | gewerbliche Nutzung ausdrücklich frei (Spende und Mitteilung erbeten), Weiterverbreitung bzw. Spiegeln ohne Erlaubnis verboten. Nur gepflegte Dateien mit niedrigem bzw. mittlerem Fehlalarmrisiko, dazu Foxhole `generic`, `filename` und `js`; Foxhole `all`, `mail` und `links` (hohes Risiko) sowie tote bzw. leere Dateien (bofhland, winnow, phishtank, hackingteam …) und das Bezahlprodukt `malware.expert.*` sind aus. Bezug über `https://mirror.seichter.de/sanesecurity/`, für Spender die private Adresse in `sanesecurity_mirror` |
-| URLhaus (`extra_signatures.urlhaus.auth_key`) | aus | Auth-Key Pflicht, kostenlos nur nicht gewerblich; gewerblich Abo des Kunden (Spamhaus). Nur mit Key des Kunden |
+| URLhaus (`extra_signatures.urlhaus.auth_key`) | aus | Auth-Key Pflicht, kostenlos über ein abuse.ch-Konto zu bekommen. Laut Terms of Use §4.1 kann die gewinnorientierte Nutzung aber ein Spamhaus-Abo erfordern; das klärt der Kunde. Nur mit Key des Kunden |
 | SecuriteInfo (`extra_signatures.securiteinfo.enabled` und `.customer_id`) | aus | nur mit eigenem Abo des Kunden (siehe unten) |
 | MalwarePatrol (`extra_signatures.malwarepatrol.receipt`) | aus | für kleine Firmen derzeit nicht buchbar (siehe unten); technisch weiter möglich mit Receipt des Kunden |
 | InterServer (`extra_signatures.interserver`) | aus | keine Nutzungsbedingungen veröffentlicht |
@@ -56,6 +56,8 @@ Jeder Server lädt direkt von der Quelle; Spille IT spiegelt nichts. Einzelheite
 
 **SecuriteInfo (optional, Abo des Kunden):**
 - Der Kunde schließt selbst ein Abo auf seine Firma ab. Empfohlen ist der Plan „Or“ (99 € HT/Jahr), weil nur dessen Planbeschreibung ausdrücklich „Usage commercial des signatures“ nennt. „Professionnel“ nur nach schriftlicher Bestätigung durch SecuriteInfo.
+- Die Pläne zählen die IP-Adressen, von denen die Signaturen geladen werden. Ein Havora-Server zählt als 1 IP: Nur fangfrisch lädt, die Dienste greifen per Socket auf clamd zu. „Professionnel“ (10 IPs) reicht technisch; offen ist nur die Lizenzfrage (beim Hersteller angefragt).
+- Dualstack: Lädt der Server mal per IPv4, mal per IPv6, können es 2 IPs sein. fangfrisch lässt sich nicht einfach auf eine Adressfamilie festlegen; beide Adressen im Kundenkonto eintragen bzw. im Plan einrechnen.
 - Der Gratis-Plan „Basic“ ist für Firmen nicht erlaubt.
 - Ein gemeinsamer Token mehrerer Kunden ist unzulässig; das Abo ist an die IPs des Servers gebunden.
 - Einschalten in der Antwortdatei, Token in `secrets.yaml`:

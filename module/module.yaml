@@ -23,10 +23,13 @@ datasets:
 requires: [host]
 healthchecks: [havora-antivirus-freshclam, havora-antivirus-clamd]
 notices:
-  # Ohne Antwort läuft ClamAV (nie stillschweigend aus); havora validate,
-  # apply und status warnen, bis antivirus.enabled ausdrücklich gesetzt ist
+  # Ohne Antwort läuft ClamAV (nie stillschweigend aus). Die einzige WARN
+  # kommt von havora status unter „Havora Virenscanner“ (bin/status); hier
+  # nur ein Hinweis (info) für validate und apply, damit „Konfiguration“
+  # nicht doppelt warnt (Entscheidung Thorsten 2026-10-30)
   - when: "config.antivirus.enabled is not defined"
     path: antivirus/enabled
+    level: info
     message: >-
       keine Entscheidung, ob der Virenscanner ClamAV laufen soll. Er läuft,
       bis antivirus.enabled ausdrücklich auf true oder false steht. ClamAV

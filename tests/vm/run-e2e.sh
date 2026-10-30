@@ -146,10 +146,10 @@ sut "for u in havora-antivirus-clamd havora-antivirus-freshclam; do echo \$u \$(
 
 echo "== Ohne Antwort (antivirus.enabled fehlt)"
 answers 'del d["antivirus"]'
-check "validate warnt (antivirus/enabled, RAM-Hinweis)" sh -c "ssh $ssh_opts root@$ip 'havora validate' 2>&1 | grep -q '^WARNUNG antivirus/enabled: keine Entscheidung.*1–1,5 GB RAM'"
+check "validate gibt Hinweis (antivirus/enabled, RAM-Hinweis)" sh -c "ssh $ssh_opts root@$ip 'havora validate' 2>&1 | grep -q '^HINWEIS antivirus/enabled: keine Entscheidung.*1–1,5 GB RAM'"
 check "apply ohne Antwort: nichts abgeschaltet" sut "havora apply"
 check "freshclam und clamd weiter healthy" healthy
-check "status: Konfiguration WARN mit Hinweis" sut "/usr/lib/check_mk_agent/local/havora | grep -q '^1 \"Havora Konfiguration\".*Hinweis: antivirus/enabled'"
+check "status: Konfiguration OK, Hinweis nur im Text" sut "/usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Konfiguration\".*Hinweis: antivirus/enabled'"
 check "status: Virenscanner WARN (Kunde hat nicht entschieden)" sut "/usr/lib/check_mk_agent/local/havora | grep '\"Havora Virenscanner\"' | tee /dev/stderr | grep -q '^1 \"Havora Virenscanner\" - Kunde hat nicht entschieden (antivirus.enabled setzen)'"
 check "Tabelle: WARN Virenscanner" sut "havora status | grep -q '^WARN Virenscanner: Kunde hat nicht entschieden'"
 
