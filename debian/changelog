@@ -1,3 +1,16 @@
+havora-antivirus (0.3.0) unstable; urgency=medium
+
+  * SecuriteInfo als optionale Quelle mit eigenem Abo des Kunden: Schalter
+    antivirus.extra_signatures.securiteinfo.enabled (Standard aus), Token
+    in secrets.yaml (customer_id); eingeschaltet ohne Token ist ein Fehler
+    in havora validate. README: Plan „Or“ empfohlen, „Basic“ für Firmen
+    nicht erlaubt, kein gemeinsamer Token.
+  * README: MalwarePatrol für kleine Firmen nicht mehr buchbar (Option
+    bleibt).
+  * freshclam: MemoryHigh 640M (Spitze im E2E 540 MB), MemoryMax 768M.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 12:00:00 +0100
+
 havora-antivirus (0.2.0) unstable; urgency=medium
 
   * clamd nur noch über den Unix-Socket /run/havora-antivirus/clamd.sock,
