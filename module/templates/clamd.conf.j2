@@ -6,9 +6,15 @@ LogTime no
 LogClean no
 ExtendedDetectionInfo yes
 DatabaseDirectory /var/lib/clamav
-# Nur im Container; veröffentlicht ist der Port nur auf 127.0.0.1
-TCPSocket 3310
-TCPAddr 0.0.0.0
+# Nur Unix-Socket, kein TCP. /run/clamav ist im Container das Verzeichnis
+# /run/havora-antivirus des Hosts (0750 hv-antivirus:hv-av-scan): Zugriff
+# haben root und die Gruppe hv-av-scan über das Verzeichnis. Der Socket
+# selbst ist für alle beschreibbar, damit auch Container der Module in der
+# Gruppe (eigener User-Namespace, ohne Zusatzgruppen) ihn nutzen können,
+# wenn sie ihn per Bind-Mount einbinden.
+LocalSocket /run/clamav/clamd.sock
+LocalSocketMode 666
+FixStaleSocket yes
 MaxConnectionQueueLength 30
 MaxThreads 10
 # Neue Signaturen (freshclam, fangfrisch) alle 10 Minuten übernehmen

@@ -1,0 +1,14 @@
+[Unit]
+Description=Havora Workspace: Verzeichnis für den Socket des Virenscanners anlegen
+Documentation=man:havora-antivirus(8)
+# Beim Booten legt systemd-tmpfiles-setup das Verzeichnis an; diese Unit
+# braucht havora apply beim ersten Einrichten (hv-antivirus gibt es erst dann)
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemd-tmpfiles --create havora-antivirus.conf
+
+[Install]
+WantedBy=multi-user.target

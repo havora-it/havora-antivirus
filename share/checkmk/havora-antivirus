@@ -1,3 +1,0 @@
-#!/bin/sh
-# Checkmk-Local-Check von havora-antivirus, siehe havora-antivirus(8)
-exec /usr/sbin/havora-antivirus status 2>/dev/null
