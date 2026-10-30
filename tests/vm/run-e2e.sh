@@ -72,6 +72,11 @@ clamdscan_as() { sut "printf '%s' '$eicar' >/tmp/eicar.com && chmod 644 /tmp/eic
 found_as() { clamdscan_as "$1" | tee /dev/stderr | grep -q FOUND; }
 # außerhalb der Gruppe: clamdscan scheitert (Exit-Code 2), direkter connect() verweigert
 refused_as() { ! clamdscan_as "$1" && sut "runuser -u $1 -- python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/havora-antivirus/clamd.sock\")'" 2>&1 | tee /dev/stderr | grep -q PermissionError; }
+# rootless Container des Nutzers $1 bindet den Socket ein und scannt EICAR
+# (wie ein Modul mit Volume=/run/havora-antivirus/clamd.sock:…); Podman
+# löst den Pfad mit den Gruppen des Nutzers auf, im Container gelten sie nicht
+ct_scan() { sut "loginctl enable-linger $1; sleep 2; runuser -u $1 -- env XDG_RUNTIME_DIR=/run/user/\$(id -u $1) sh -c 'cd; podman run --rm -v /run/havora-antivirus/clamd.sock:/run/clamav/clamd.sock -v /tmp/eicar.com:/tmp/eicar.com:ro --entrypoint sh registry.havora-it.de/havora-antivirus/clamav:1.5 -c \"printf \\\"LocalSocket /run/clamav/clamd.sock\\n\\\" >/tmp/c.conf; clamdscan --config-file=/tmp/c.conf --stream --no-summary /tmp/eicar.com\"'; r=\$?; loginctl disable-linger $1; exit \$r" | tee /dev/stderr | grep -q FOUND; }
+ct_refused() { ! ct_scan "$1"; }
 # Zustand ($3) eines Dienstes in havora status --checkmk, Uhr $2 Tage voraus
 cmk_state() { cmk "$1" "$2" | tee /dev/stderr | grep -q "^$3 "; }
 eicar_found() { sut "printf '%s' '$eicar' >/root/eicar.com && havora-antivirus scan /root/eicar.com; test \$? -eq 1" | tee /dev/stderr | grep -qi 'eicar.* GEFUNDEN'; }
@@ -109,6 +114,8 @@ check "Testnutzer: av-ja in hv-av-scan, av-nein nicht; clamdscan installiert" su
 check "EICAR per clamdscan --stream als Nutzer in der Gruppe" found_as av-ja
 check "EICAR per clamdscan --fdpass als Nutzer in der Gruppe" sut "runuser -u av-ja -- clamdscan --config-file=/usr/share/havora-antivirus/clamdscan.conf --fdpass --no-summary /tmp/eicar.com | tee /dev/stderr | grep -q FOUND"
 check "Nutzer außerhalb der Gruppe abgewiesen" refused_as av-nein
+check "Container eines Nutzers in der Gruppe (Bind-Mount des Sockets)" ct_scan av-ja
+check "Container eines Nutzers außerhalb der Gruppe abgewiesen" ct_refused av-nein
 check "ping" sut "havora-antivirus ping | grep -qx PONG"
 check "EICAR erkannt (havora-antivirus scan)" eicar_found
 check "Saubere Datei OK" sut "head -c 1000000 /dev/urandom >/root/sauber.bin && havora-antivirus scan /root/sauber.bin | grep -q ': OK\$'"
@@ -126,7 +133,7 @@ check "EICAR nach dem Neuladen" eicar_found
 check "Zweiter Lauf ohne Fehler" sut "systemctl start havora-antivirus-fangfrisch.service && python3 -c 'import json; assert json.load(open(\"/srv/hv/antivirus/fangfrisch/state.json\"))[\"ok\"]'"
 
 echo "== Status"
-sut "havora status; /usr/lib/check_mk_agent/local/havora-antivirus" >"$out-status.txt" 2>&1
+sut "havora status; havora status --checkmk" >"$out-status.txt" 2>&1
 sed 's/^/       /' "$out-status.txt"
 check "Checkmk (havora status): ohne WARN/CRIT, Virensignaturen OK" no_warn
 check "Virensignaturen OK mit Alter" cmk_state Virensignaturen 0 0
