@@ -34,8 +34,8 @@ AutoUpdate=registry
 Restart=on-failure
 RestartSec=10s
 TimeoutStartSec=600
-# Gemessen: etwa 1 GB mit den offiziellen Signaturen, dazu die
-# Zusatzsignaturen; Neuladen ohne zweite Kopie (ConcurrentDatabaseReload no)
+# Gemessen (E2E): 1,1 GB mit offiziellen Signaturen und Sanesecurity;
+# Neuladen ohne zweite Kopie (ConcurrentDatabaseReload no)
 MemoryHigh=1536M
 MemoryMax=2G
 

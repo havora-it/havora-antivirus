@@ -37,8 +37,9 @@ Restart=on-failure
 RestartSec=10s
 # Erster Download bei langsamer Leitung
 TimeoutStartSec=900
-MemoryHigh=384M
-MemoryMax=512M
+# Gemessen (E2E): Spitze etwa 400 MB beim Prüfen neuer Datenbanken
+MemoryHigh=512M
+MemoryMax=768M
 
 [Install]
 WantedBy=default.target
