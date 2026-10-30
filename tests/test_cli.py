@@ -16,7 +16,7 @@ NOW = 1793300000                    # 2026-10-29 21:33 UTC
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 
-def load(monkeypatch, root, clamd="127.0.0.1:1", fangfrisch="fangfrisch"):
+def load(monkeypatch, root, clamd="/nonexistent/clamd.sock", fangfrisch="fangfrisch"):
     monkeypatch.setenv("HAVORA_ANTIVIRUS_ROOT", str(root))
     monkeypatch.setenv("HAVORA_ANTIVIRUS_CLAMD", clamd)
     monkeypatch.setenv("HAVORA_ANTIVIRUS_FANGFRISCH", fangfrisch)
@@ -53,11 +53,11 @@ def setup(root, enabled=1, answered=1, extra=True, age_hours=3):
 class FakeClamd:
     """Antwortet wie clamd auf zPING, zVERSION und zINSTREAM (Fund bei EICAR)."""
 
-    def __init__(self):
-        self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(str(path))
         self.sock.listen()
-        self.address = "127.0.0.1:%d" % self.sock.getsockname()[1]
+        self.address = str(path)
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
@@ -99,8 +99,8 @@ class FakeClamd:
 
 
 @pytest.fixture
-def clamd():
-    server = FakeClamd()
+def clamd(tmp_path):
+    server = FakeClamd(tmp_path / "clamd.sock")
     yield server
     server.close()
 
@@ -126,57 +126,108 @@ def test_databases_prefers_newer(tmp_path, monkeypatch):
     assert dbs["daily"]["version"] == 105 and dbs["main"] is None
 
 
+def units(freshclam="active", fangfrisch="success"):
+    """Antworten wie unit_state: freshclam (User-Dienst) und fangfrisch (System)."""
+    def answer(unit, user=None):
+        if unit.endswith("freshclam.service"):
+            return {"ActiveState": freshclam, "Result": "success" if freshclam != "failed" else "exit-code"}
+        return {"ActiveState": "inactive", "Result": fangfrisch}
+    return answer
+
+
 def test_status_ok(tmp_path, monkeypatch, clamd):
     home = setup(tmp_path)
     tool = load(monkeypatch, tmp_path, clamd.address)
     (home / "db/junk.ndb").write_text("x")
     (home / "db/phish.ndb").write_text("x")
     tool.write_state("/srv/hv/antivirus", {"last_ok": NOW - 1800, "last_run": NOW - 1800, "ok": True})
-    lines = tool.checkmk_lines(tool.checks(now=NOW))
-    assert lines[0] == '0 "Havora Virenscanner" - clamd: ClamAV 1.5.4/28168/Thu Oct 29 06:24:16 2026'
-    assert lines[1].startswith('P "Havora Virenscanner Signaturen" age_hours=3.0;48;96 daily 28168 vom ')
+    lines = tool.status_lines(tool.checks(now=NOW, units=units()))
+    assert lines[0] == '0 "Virenscanner" - clamd: ClamAV 1.5.4/28168/Thu Oct 29 06:24:16 2026'
+    assert lines[1].startswith('0 "Virensignaturen" age_hours=3.0;48;96|extra_files=2|extra_age_hours=0.5;48;96 '
+                               'daily 28168 vom ')
+    assert "(3 h alt, WARN ab 48 h, CRIT ab 96 h)" in lines[1]
     assert "main 63" in lines[1] and "3642945 Signaturen" in lines[1]
-    assert lines[2] == ('P "Havora Virenscanner Zusatzsignaturen" age_hours=0.5;12;48|files=2 '
-                        'sanesecurity: 2 Datei(en), letzter fehlerfreier Lauf vor 0.5 h')
-    doc = tool.document(tool.checks(now=NOW), now=NOW)
+    assert lines[1].endswith("fangfrisch (sanesecurity): 2 Datei(en), fehlerfrei vor 0.5 h")
+    doc = tool.document(tool.checks(now=NOW, units=units()), now=NOW)
     assert doc["state_text"] == "OK" and doc["enabled"] is True and doc["answered"] is True
-    assert doc["databases"]["daily"]["version"] == 28168
+    assert doc["databases"]["daily"]["version"] == 28168 and doc["socket"] == clamd.address
 
 
-def test_status_old_signatures_and_clamd_down(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hours, expected", [(47, 0), (48, 1), (95, 1), (96, 2)])
+def test_signature_thresholds(tmp_path, monkeypatch, clamd, hours, expected):
+    setup(tmp_path, age_hours=hours, extra=False)
+    tool = load(monkeypatch, tmp_path, clamd.address)
+    scanner, sigs = tool.checks(now=NOW, units=units())
+    assert scanner[1] == tool.OK and sigs[1] == expected
+    assert sigs[3].endswith("keine Zusatzsignaturen aktiviert")
+
+
+def test_clock_override(tmp_path, monkeypatch, clamd):
+    # HAVORA_ANTIVIRUS_NOW: künstlich gealterte Signaturen im E2E
+    setup(tmp_path, extra=False)
+    monkeypatch.setenv("HAVORA_ANTIVIRUS_NOW", str(NOW + 3 * 86400))
+    tool = load(monkeypatch, tmp_path, clamd.address)
+    assert tool.checks(units=units())[1][1] == tool.WARN
+
+
+def test_status_old_signatures_clamd_down_undecided(tmp_path, monkeypatch):
     setup(tmp_path, age_hours=100, answered=0)
     tool = load(monkeypatch, tmp_path)
-    entries = tool.checks(now=NOW)
-    clamd, sigs, extra = entries
-    assert clamd[1] == tool.CRIT and "nicht erreichbar" in clamd[3] and "Entscheidung fehlt" in clamd[3]
-    assert tool._state(sigs[1], sigs[4]) == tool.CRIT
-    assert extra[1] == tool.WARN and "noch kein fehlerfreier Lauf" in extra[3]
-    assert tool.document(entries, now=NOW)["state_text"] == "CRIT"
+    scanner, sigs = tool.checks(now=NOW, units=units())
+    assert scanner[1] == tool.CRIT and "nicht erreichbar" in scanner[3]
+    assert scanner[3].startswith("Kunde hat nicht entschieden (antivirus.enabled setzen)")
+    assert sigs[1] == tool.CRIT
+    # Probleme zuerst: alte Signaturen (CRIT) vor fangfrisch ohne Lauf (WARN)
+    assert sigs[3].startswith("daily 28168") and "fangfrisch: noch kein fehlerfreier Lauf" in sigs[3]
+    assert tool.document(tool.checks(now=NOW, units=units()), now=NOW)["state_text"] == "CRIT"
 
 
-def test_status_warn_threshold(tmp_path, monkeypatch, clamd):
-    setup(tmp_path, age_hours=50, extra=False)
+def test_status_undecided_warn(tmp_path, monkeypatch, clamd):
+    setup(tmp_path, answered=0, extra=False)
     tool = load(monkeypatch, tmp_path, clamd.address)
-    entries = tool.checks(now=NOW)
-    assert tool._state(entries[1][1], entries[1][4]) == tool.WARN
-    assert entries[2][1] == tool.OK and entries[2][3] == "keine Quellen aktiviert"
+    line = tool.status_lines(tool.checks(now=NOW, units=units()))[0]
+    assert line.startswith('1 "Virenscanner" - Kunde hat nicht entschieden (antivirus.enabled setzen); clamd: ClamAV')
+
+
+def test_status_update_failures(tmp_path, monkeypatch, clamd):
+    setup(tmp_path)
+    tool = load(monkeypatch, tmp_path, clamd.address)
+    tool.write_state("/srv/hv/antivirus", {"last_ok": NOW - 1800, "last_run": NOW - 1800, "ok": True})
+    # freshclam gescheitert: CRIT
+    sigs = tool.checks(now=NOW, units=units(freshclam="failed"))[1]
+    assert sigs[1] == tool.CRIT and sigs[3].startswith("freshclam gescheitert (exit-code")
+    # fangfrisch-Timer gescheitert, Zustand noch ok (Absturz vor dem Schreiben): WARN
+    sigs = tool.checks(now=NOW, units=units(fangfrisch="exit-code"))[1]
+    assert sigs[1] == tool.WARN and "fangfrisch-Timer: letzter Lauf exit-code" in sigs[3]
+    # Letzter Lauf mit Fehler: WARN; lange kein fehlerfreier Lauf: CRIT
+    tool.write_state("/srv/hv/antivirus", {"last_ok": NOW - 3600, "last_run": NOW, "ok": False, "text": "404"})
+    sigs = tool.checks(now=NOW, units=units(fangfrisch="exit-code"))[1]
+    assert sigs[1] == tool.WARN and "letzter Lauf mit Fehler: 404" in sigs[3]
+    assert "fangfrisch-Timer" not in sigs[3]
+    tool.write_state("/srv/hv/antivirus", {"last_ok": NOW - 100 * 3600, "last_run": NOW, "ok": False})
+    assert tool.checks(now=NOW, units=units())[1][1] == tool.CRIT
+    # Systemd nicht fragbar: nur die Dateien zählen
+    tool.write_state("/srv/hv/antivirus", {"last_ok": NOW - 1800, "last_run": NOW - 1800, "ok": True})
+    assert tool.checks(now=NOW, units=lambda unit, user=None: None)[1][1] == tool.OK
 
 
 def test_status_missing_database(tmp_path, monkeypatch, clamd):
-    home = setup(tmp_path)
+    home = setup(tmp_path, extra=False)
     (home / "db/daily.cld").unlink()
     tool = load(monkeypatch, tmp_path, clamd.address)
-    sigs = tool.checks(now=NOW)[1]
+    sigs = tool.checks(now=NOW, units=units())[1]
     assert sigs[1] == tool.CRIT and "daily" in sigs[3]
 
 
 def test_status_disabled_and_unconfigured(tmp_path, monkeypatch):
     tool = load(monkeypatch, tmp_path)
-    assert tool.checkmk_lines(tool.checks(now=NOW)) == [
-        '3 "Havora Virenscanner" - noch nicht eingerichtet (havora apply)']
+    assert tool.status_lines(tool.checks(now=NOW, units=units())) == [
+        '3 "Virenscanner" - noch nicht eingerichtet (havora apply)',
+        '3 "Virensignaturen" - noch nicht eingerichtet (havora apply)']
     setup(tmp_path, enabled=0)
-    assert tool.checkmk_lines(tool.checks(now=NOW)) == [
-        '0 "Havora Virenscanner" - abgeschaltet (antivirus.enabled: false)']
+    assert tool.status_lines(tool.checks(now=NOW, units=units())) == [
+        '0 "Virenscanner" - abgeschaltet (antivirus.enabled: false)',
+        '0 "Virensignaturen" - ClamAV abgeschaltet (antivirus.enabled: false)']
 
 
 def fake_fangfrisch(tmp_path, output="", code=0):
@@ -213,8 +264,8 @@ def test_fangfrisch_errors_are_recorded(tmp_path, monkeypatch):
     assert tool.run_fangfrisch(now=NOW) == 1
     state = tool.read_state("/srv/hv/antivirus")
     assert state["ok"] is False and state["last_ok"] == NOW - 3600 and "404" in state["text"]
-    extra = tool.checks(now=NOW)[2]
-    assert "letzter Lauf mit Fehler" in extra[3] and tool._state(extra[1], extra[4]) == tool.OK
+    sigs = tool.checks(now=NOW, units=units())[1]
+    assert "letzter Lauf mit Fehler" in sigs[3] and sigs[1] == tool.WARN
 
 
 def test_fangfrisch_disabled_or_no_sources(tmp_path, monkeypatch):

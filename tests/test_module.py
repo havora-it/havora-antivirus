@@ -118,7 +118,10 @@ def test_quadlet_rules_and_names(entry):
 
 def test_clamd_quadlet():
     content = render("havora-antivirus-clamd.container", quadlet=True)
-    assert re.findall(r"^PublishPort=(.*)$", content, re.MULTILINE) == ["127.0.0.1:3310:3310/tcp"]
+    # Nur Unix-Socket: kein Port, kein Netz, Verzeichnis des Hosts eingebunden
+    assert "PublishPort" not in content and setting(content, "Network") == "none"
+    assert "Volume=/run/havora-antivirus:/run/clamav\n" in content
+    assert "--ping" in setting(content, "HealthCmd") and "3310" not in setting(content, "HealthCmd")
     assert "Volume=%h/db:/var/lib/clamav:ro" in content
     assert setting(content, "After") == "havora-antivirus-freshclam.service"
     assert setting(content, "Entrypoint") == "clamd"
@@ -136,7 +139,8 @@ def test_freshclam_quadlet():
 
 def test_clamd_conf():
     c = conf_values(render("clamd.conf.j2"))
-    assert c["TCPSocket"] == "3310" and c["Foreground"] == "yes"
+    assert "TCPSocket" not in c and "TCPAddr" not in c and c["Foreground"] == "yes"
+    assert c["LocalSocket"] == "/run/clamav/clamd.sock" and c["LocalSocketMode"] == "666"
     assert c["DatabaseDirectory"] == "/var/lib/clamav"
     assert c["ConcurrentDatabaseReload"] == "no" and c["SelfCheck"] == "600"
     assert c["StreamMaxLength"] == "100M" and c["MaxScanSize"] == "400M"
@@ -168,6 +172,12 @@ def test_fangfrisch_defaults():
     # Tote Dateien und Bezahlprodukte aus
     for key in ("url_phishtank", "url_malwareexpert_hdb", "url_winnow_malware", "url_bofhland_malware_url"):
         assert f.get("sanesecurity", key) == "disabled"
+    # Hohes Fehlalarmrisiko aus; Foxhole generic, filename, js bleiben (Vorgabe von fangfrisch)
+    for key in ("url_foxhole_all_cdb", "url_foxhole_all_ndb", "url_foxhole_links", "url_foxhole_mail",
+                "url_winnow_phish_complete"):
+        assert f.get("sanesecurity", key) == "disabled"
+    for key in ("url_foxhole_generic", "url_foxhole_filename", "url_foxhole_js_cdb", "url_foxhole_js_ndb"):
+        assert not f.has_option("sanesecurity", key)
     for section in ("urlhaus", "securiteinfo", "interserver", "malwarepatrol"):
         assert f.get(section, "enabled") == "no", section
 
@@ -175,12 +185,15 @@ def test_fangfrisch_defaults():
 def test_fangfrisch_optional_sources():
     f = fangfrisch(config({"enabled": True, "extra_signatures": {
         "sanesecurity": False, "urlhaus": {"auth_key": "secret:urlhaus_key"},
-        "securiteinfo": {"customer_id": "secret:si_id"}, "interserver": True}}))
+        "securiteinfo": {"customer_id": "secret:si_id"}, "interserver": True,
+        "malwarepatrol": {"receipt": "secret:mp_receipt"}}}))
     assert f.get("sanesecurity", "enabled") == "no"
     assert f.get("urlhaus", "enabled") == "yes" and f.get("urlhaus", "auth_key") == "geheim-urlhaus_key"
     assert "${auth_key}" in f.get("urlhaus", "url_urlhaus")
     assert f.get("securiteinfo", "customer_id") == "geheim-si_id"
     assert f.get("interserver", "enabled") == "yes"
+    assert f.get("malwarepatrol", "enabled") == "yes" and f.get("malwarepatrol", "receipt") == "geheim-mp_receipt"
+    assert f.get("malwarepatrol", "product") == "8"
 
 
 @pytest.mark.skipif(shutil.which("fangfrisch") is None, reason="fangfrisch nicht installiert")
@@ -198,6 +211,8 @@ def test_fangfrisch_accepts_config(tmp_path):
     assert f"{tmp_path}/db/urlhaus.ndb" in out
     assert "https://mirror.seichter.de/sanesecurity/phish.ndb" in out
     assert "phishtank" not in out and "winnow" not in out and "malware.expert" not in out
+    assert "foxhole_generic.cdb" in out and "foxhole_filename.cdb" in out and "foxhole_js.ndb" in out
+    assert "foxhole_all" not in out and "foxhole_mail" not in out and "foxhole_links" not in out
 
 
 def test_secret_files_private():
@@ -216,7 +231,7 @@ def test_switch():
         assert not condition(entry["when"], off)
     # env-Datei immer, Timer immer (prüft selbst)
     assert "when" not in next(e for e in META["files"] if e["template"] == "antivirus.env.j2")
-    assert META["enable"] == ["havora-antivirus-fangfrisch.timer"]
+    assert META["enable"] == ["havora-antivirus-rundir.service", "havora-antivirus-fangfrisch.timer"]
     assert "HAVORA_ANTIVIRUS_ENABLED=0" in render("antivirus.env.j2", off)
     assert "HAVORA_ANTIVIRUS_ENABLED=1\nHAVORA_ANTIVIRUS_ANSWERED=1" in render("antivirus.env.j2", on)
     assert "HAVORA_ANTIVIRUS_ENABLED=1\nHAVORA_ANTIVIRUS_ANSWERED=0" in render("antivirus.env.j2", unanswered)
@@ -248,3 +263,17 @@ def test_schema():
                 {"extra_signatures": {"sanesecurity_mirror": "http://unsicher.example.org/"}},
                 {"unbekannt": 1}):
         assert list(validator.iter_errors(bad)), bad
+
+
+def test_signature_dataset_no_snapshot_no_replication():
+    db = next(d for d in META["datasets"] if d["name"] == "antivirus/db")
+    assert db["properties"] == {"com.sun:auto-snapshot": "false", "bashclub:zsync": "false"}
+    home = next(d for d in META["datasets"] if d["name"] == "antivirus")
+    assert "properties" not in home
+
+
+def test_status_checks():
+    assert META["status_checks"] == [{"run": "bin/status"}]
+    program = MODULE / "bin" / "status"
+    assert program.stat().st_mode & 0o111
+    assert "havora-antivirus status" in program.read_text()

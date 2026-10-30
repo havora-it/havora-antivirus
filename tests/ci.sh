@@ -24,16 +24,24 @@ done
 DEBIAN_FRONTEND=noninteractive apt-get install -qq -y /tmp/havora-core.deb /tmp/havora-host.deb >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get install -qq -y ../havora-antivirus_*.deb >/dev/null
 test -x /usr/sbin/havora-antivirus
-test -x /usr/lib/check_mk_agent/local/havora-antivirus
+test ! -e /usr/lib/check_mk_agent/local/havora-antivirus
+test -x /usr/share/havora/modules/antivirus/bin/status
+test -f /usr/share/havora-antivirus/clamdscan.conf
+test -f /usr/lib/tmpfiles.d/havora-antivirus.conf
+getent group hv-av-scan >/dev/null
 test -f /usr/share/havora/modules/antivirus/module.yaml
 test -f /usr/share/havora/modules/antivirus/schema.json
 test -f /usr/share/havora/modules/antivirus/quadlet/havora-antivirus-clamd.container
 test -f /usr/share/havora/modules/antivirus/templates/fangfrisch.conf.j2
 havora-antivirus --version
-# Vor havora apply: Local-Check meldet „nicht eingerichtet“, Timer nicht aktiviert
-/usr/lib/check_mk_agent/local/havora-antivirus | grep -q '^3 "Havora Virenscanner" - noch nicht eingerichtet'
+# Vor havora apply: Status meldet „nicht eingerichtet“, Units nicht aktiviert
+/usr/share/havora/modules/antivirus/bin/status | grep -q '^3 "Virenscanner" - noch nicht eingerichtet'
 test "$(systemctl is-enabled havora-antivirus-fangfrisch.timer 2>/dev/null || true)" = disabled
+test "$(systemctl is-enabled havora-antivirus-rundir.service 2>/dev/null || true)" = disabled
 systemd-analyze verify /usr/lib/systemd/system/havora-antivirus-fangfrisch.service \
-	/usr/lib/systemd/system/havora-antivirus-fangfrisch.timer
+	/usr/lib/systemd/system/havora-antivirus-fangfrisch.timer \
+	/usr/lib/systemd/system/havora-antivirus-rundir.service
+# Neuinstallation behält die Gruppe
+DEBIAN_FRONTEND=noninteractive apt-get install -qq -y --reinstall ../havora-antivirus_*.deb >/dev/null
 echo "Installationstest OK"
 python3 -m pytest -q -p no:cacheprovider tests
