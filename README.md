@@ -34,7 +34,7 @@ antivirus:
 > Virenscanner ClamAV einschalten? Er prüft Mail-Anhänge und hochgeladene Dateien auf Schadsoftware und braucht etwa 1–1,5 GB Arbeitsspeicher. [J/n]
 
 Vorgabe ist „ja“ (Entscheidung Thorsten 2026-10-30: wichtig, Standard an).
-- **Speicher:** clamd belegt mit den offiziellen Signaturen etwa 1 GB (gemessen), mit Zusatzsignaturen etwas mehr; `MemoryHigh=1536M`, `MemoryMax=2G`. Neu geladen wird ohne zweite Kopie im Speicher (`ConcurrentDatabaseReload no`); Scans warten dabei einige Sekunden.
+- **Speicher:** freshclam erreicht beim Prüfen neuer Datenbanken bis 540 MB (gemessen); `MemoryHigh=640M`, `MemoryMax=768M`. clamd belegt mit den offiziellen Signaturen etwa 1 GB (gemessen), mit Zusatzsignaturen etwas mehr; `MemoryHigh=1536M`, `MemoryMax=2G`. Neu geladen wird ohne zweite Kopie im Speicher (`ConcurrentDatabaseReload no`); Scans warten dabei einige Sekunden.
 
 Weitere Einstellungen (alle mit Standardwert): `freshclam.checks` (12), `freshclam.private_mirror`, `limits.max_file_size_mb` (100), `limits.max_scan_size_mb` (400), `limits.alert_encrypted` (false), `extra_signatures` (siehe unten). Schema: `module/schema.json`.
 
@@ -47,12 +47,33 @@ Jeder Server lädt direkt von der Quelle; Spille IT spiegelt nichts. Einzelheite
 | ClamAV/Cisco Talos (freshclam) | an | vorgesehener Weg; höchstens stündlich, Begrenzung je IP |
 | Sanesecurity (`extra_signatures.sanesecurity`) | an | gewerbliche Nutzung ausdrücklich frei (Spende und Mitteilung erbeten), Weiterverbreitung bzw. Spiegeln ohne Erlaubnis verboten. Nur gepflegte Dateien mit niedrigem bzw. mittlerem Fehlalarmrisiko, dazu Foxhole `generic`, `filename` und `js`; Foxhole `all`, `mail` und `links` (hohes Risiko) sowie tote bzw. leere Dateien (bofhland, winnow, phishtank, hackingteam …) und das Bezahlprodukt `malware.expert.*` sind aus. Bezug über `https://mirror.seichter.de/sanesecurity/`, für Spender die private Adresse in `sanesecurity_mirror` |
 | URLhaus (`extra_signatures.urlhaus.auth_key`) | aus | Auth-Key Pflicht, kostenlos nur nicht gewerblich; gewerblich Abo des Kunden (Spamhaus). Nur mit Key des Kunden |
-| SecuriteInfo (`extra_signatures.securiteinfo.customer_id`) | aus | Gratis-Plan nicht gewerblich; nur mit bezahltem Vertrag des Kunden |
-| MalwarePatrol (`extra_signatures.malwarepatrol.receipt`) | aus | kostenloser Plan eingestellt; nur mit Bezahlplan (Receipt) des Kunden |
+| SecuriteInfo (`extra_signatures.securiteinfo.enabled` und `.customer_id`) | aus | nur mit eigenem Abo des Kunden (siehe unten) |
+| MalwarePatrol (`extra_signatures.malwarepatrol.receipt`) | aus | für kleine Firmen derzeit nicht buchbar (siehe unten); technisch weiter möglich mit Receipt des Kunden |
 | InterServer (`extra_signatures.interserver`) | aus | keine Nutzungsbedingungen veröffentlicht |
 | LMD (Linux Malware Detect) | nicht angeboten | – |
 
 **Der Kunde ist Lizenznehmer** (ADR 0024): Abos und Keys für URLhaus, SecuriteInfo und MalwarePatrol schließt er selbst ab; sie stehen in seiner `secrets.yaml` (`secret:<name>`). Spille IT stellt nie einen gemeinsamen Key.
+
+**SecuriteInfo (optional, Abo des Kunden):**
+- Der Kunde schließt selbst ein Abo auf seine Firma ab. Empfohlen ist der Plan „Or“ (99 € HT/Jahr), weil nur dessen Planbeschreibung ausdrücklich „Usage commercial des signatures“ nennt. „Professionnel“ nur nach schriftlicher Bestätigung durch SecuriteInfo.
+- Der Gratis-Plan „Basic“ ist für Firmen nicht erlaubt.
+- Ein gemeinsamer Token mehrerer Kunden ist unzulässig; das Abo ist an die IPs des Servers gebunden.
+- Einschalten in der Antwortdatei, Token in `secrets.yaml`:
+
+  ```yaml
+  # havora.yaml
+  antivirus:
+    extra_signatures:
+      securiteinfo:
+        enabled: true
+        customer_id: secret:securiteinfo_id
+  # secrets.yaml
+  securiteinfo_id: "<Customer-ID/Token aus dem Kundenkonto>"
+  ```
+
+  `havora validate` meldet einen Fehler, wenn `enabled: true` ohne `customer_id` steht.
+
+**MalwarePatrol:** Für kleine Firmen gibt es kein buchbares Angebot mehr: Das Endkundenangebot wurde am 30.10.2024 eingestellt, Firmen-Feeds gibt es nur über den Vertrieb. Die Option `extra_signatures.malwarepatrol` bleibt technisch bestehen.
 
 **Spende an Sanesecurity (freiwillig):** Sanesecurity wird in der Freizeit gepflegt und ist für Firmen kostenlos nutzbar. Als angemessene freiwillige Spende empfehlen wir etwa 100 € pro Jahr (Sanesecurity nennt für Firmen mindestens 100 USD): <https://sanesecurity.com/donate/>. Spender bekommen eine nicht öffentliche, schnellere Download-Adresse; sie gehört in `antivirus.extra_signatures.sanesecurity_mirror`.
 

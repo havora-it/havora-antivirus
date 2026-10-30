@@ -88,16 +88,33 @@
             "securiteinfo": {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "customer_id"
-              ],
-              "description": "SecuriteInfo; der Gratis-Plan ist nicht gewerblich, gewerbliche Nutzung nur mit bezahltem Vertrag des Kunden (Gold bzw. Reseller).",
+              "description": "SecuriteInfo mit eigenem Abo des Kunden auf seine Firma (empfohlen Plan „Or“; „Professionnel“ nur nach schriftlicher Bestätigung durch SecuriteInfo). Der Gratis-Plan „Basic“ ist für Firmen nicht erlaubt; ein Token mehrerer Kunden ist unzulässig, das Abo ist an IPs gebunden.",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "SecuriteInfo-Signaturen laden (verlangt customer_id)"
+                },
                 "customer_id": {
                   "type": "string",
                   "pattern": "^secret:[a-z0-9_]+$",
-                  "description": "Verweis auf secrets.yaml"
+                  "description": "Verweis auf die Customer-ID bzw. den Token des Kunden in secrets.yaml"
                 }
+              },
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "required": [
+                  "customer_id"
+                ]
               }
             },
             "malwarepatrol": {

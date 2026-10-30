@@ -58,7 +58,8 @@ enabled = no
 {% endif %}
 
 [securiteinfo]
-{% if extra.securiteinfo is defined %}
+{% if extra.securiteinfo is defined and extra.securiteinfo.enabled %}
+# Abo des Kunden (Plan „Or“), an seine IPs gebunden; nie ein gemeinsamer Token
 enabled = yes
 customer_id = {{ secret(extra.securiteinfo.customer_id[7:]) }}
 {% else %}
