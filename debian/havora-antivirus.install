@@ -1,0 +1,4 @@
+sbin/havora-antivirus usr/sbin
+share/clamdscan.conf usr/share/havora-antivirus
+share/tmpfiles/havora-antivirus.conf usr/lib/tmpfiles.d
+module/* usr/share/havora/modules/antivirus

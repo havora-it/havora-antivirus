@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Gruppe für den Zugriff auf den Socket von clamd (/run/havora-antivirus):
+# Dienstnutzer anderer Module, die scannen, kommen in diese Gruppe
+if [ "$1" = configure ] && ! getent group hv-av-scan >/dev/null; then
+	groupadd --system hv-av-scan
+fi
+#DEBHELPER#
+exit 0

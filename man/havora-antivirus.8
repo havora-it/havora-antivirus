@@ -1,0 +1,65 @@
+.TH HAVORA-ANTIVIRUS 8 "2026-10-30" "havora-antivirus 0.2.0" "Havora Workspace"
+.SH NAME
+havora-antivirus \- Virenscanner ClamAV auf Havora-Servern
+.SH SYNOPSIS
+.B havora-antivirus
+.RB { fangfrisch | status " [" \-\-json ] | scan
+.IR DATEI ...
+.RB | ping | reload }
+.SH BESCHREIBUNG
+Das Modul
+.B antivirus
+betreibt ClamAV rootless beim Dienstnutzer
+.BR hv-antivirus :
+.B havora-antivirus-freshclam
+hält die offiziellen Signaturen aktuell,
+.B havora-antivirus-clamd
+nimmt Scans anderer Module nur über den Unix-Socket
+/run/havora-antivirus/clamd.sock entgegen (kein TCP). Zugriff haben root und
+die Gruppe
+.BR hv-av-scan ;
+für clamdscan:
+.B clamdscan \-\-config\-file=/usr/share/havora-antivirus/clamdscan.conf \-\-stream
+.IR DATEI .
+Die Signaturen liegen in /srv/hv/antivirus/db (Dataset ohne Snapshots und
+Replikation). Ob ClamAV läuft, steht in der Antwortdatei unter
+.BR antivirus.enabled .
+.SH BEFEHLE
+.TP
+.B fangfrisch
+Ruft die Zusatzsignaturen aus /srv/hv/antivirus/etc/fangfrisch.conf ab
+(Timer
+.BR havora-antivirus-fangfrisch.timer ,
+als hv-antivirus). Ist ClamAV abgeschaltet oder keine Quelle aktiviert, tut
+der Befehl nichts. Ergebnis in /srv/hv/antivirus/fangfrisch/state.json.
+.TP
+.BR status " [" \-\-json ]
+Dienste für
+.B havora status
+(module.yaml: status_checks):
+.B Virenscanner
+(clamd erreichbar, WARN solange antivirus.enabled fehlt) und
+.B Virensignaturen
+(Alter der täglichen Signaturen WARN ab 48 h, CRIT ab 96 h; freshclam
+gescheitert CRIT; fangfrisch mit Fehler WARN, letzter fehlerfreier Lauf
+WARN ab 48 h, CRIT ab 96 h). HAVORA_ANTIVIRUS_NOW (Unix-Zeit) verschiebt die
+Uhr zum Prüfen der Schwellen. Mit
+.B \-\-json
+als JSON-Dokument.
+.TP
+.BI scan " DATEI" ...
+Schickt Dateien (\- für stdin) per INSTREAM an clamd. Rückgabewert 0 sauber,
+1 Fund, 2 Fehler.
+.TP
+.B ping
+Prüft, ob clamd antwortet.
+.TP
+.B reload
+clamd lädt die Signaturen sofort neu (sonst spätestens nach 10 Minuten).
+.SH DATEIEN
+/srv/hv/antivirus/etc/antivirus.env, /srv/hv/antivirus/etc/{clamd,freshclam,fangfrisch}.conf,
+/run/havora-antivirus/clamd.sock, /usr/share/havora-antivirus/clamdscan.conf,
+/usr/lib/tmpfiles.d/havora-antivirus.conf
+.SH SIEHE AUCH
+.BR havora (8),
+.BR fangfrisch (1)

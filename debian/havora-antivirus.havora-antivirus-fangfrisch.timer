@@ -1,0 +1,11 @@
+[Unit]
+Description=Havora Workspace: Zusatzsignaturen für ClamAV prüfen (Abstand je Quelle: interval)
+Documentation=man:havora-antivirus(8)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/15
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

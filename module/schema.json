@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "antivirus": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Virenscanner ClamAV (Basismodul havora-antivirus): clamd für Mail und Dateiablage über den Unix-Socket /run/havora-antivirus/clamd.sock (Gruppe hv-av-scan), Signaturen per freshclam, Zusatzsignaturen per fangfrisch.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Entscheidung des Kunden, ob ClamAV läuft. Bedarf etwa 1–1,5 GB RAM; ohne ClamAV prüfen Mail und Dateiablage Anhänge und Uploads nicht auf Schadsoftware. Bewusst ohne Standardwert: Fehlt die Angabe, läuft ClamAV, und havora validate, apply und status warnen, bis sie eingetragen ist. false: Container gestoppt und entfernt, Signaturen bleiben."
+        },
+        "freshclam": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Offizielle Signaturen von Cisco Talos",
+          "properties": {
+            "checks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24,
+              "default": 12,
+              "description": "Abrufe am Tag (Cisco: höchstens stündlich, Begrenzung je IP-Adresse)"
+            },
+            "private_mirror": {
+              "type": "string",
+              "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?$",
+              "description": "Eigener Mirror (cvdupdate) statt database.clamav.net. Cisco empfiehlt ihn ab mehr als 10 Servern in einem Netz."
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_file_size_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4000,
+              "default": 100,
+              "description": "Größte Datei, die clamd annimmt und prüft (StreamMaxLength, MaxFileSize), in MB"
+            },
+            "max_scan_size_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4000,
+              "default": 400,
+              "description": "Höchstens so viele Daten je Datei (entpackt, z. B. Archive) prüfen, in MB"
+            },
+            "alert_encrypted": {
+              "type": "boolean",
+              "default": false,
+              "description": "Verschlüsselte Archive und PDFs als Fund melden (Heuristics.Encrypted)"
+            }
+          }
+        },
+        "extra_signatures": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Zusatzsignaturen per fangfrisch, direkt von der Quelle auf diesen Server (kein zentraler Spiegel von Spille IT). Lizenznehmer ist der Kunde: Abos und Keys schließt er selbst ab, nie ein gemeinsamer Key. Lizenzen: freehold-docs, architektur/lizenzen.md.",
+          "properties": {
+            "sanesecurity": {
+              "type": "boolean",
+              "default": true,
+              "description": "Sanesecurity (Phishing, Spam, Makros, gefährliche Dateinamen): für Firmen kostenlos nutzbar, Weiterverbreitung nur mit Erlaubnis. Nur gepflegte Dateien mit niedrigem bzw. mittlerem Fehlalarmrisiko, dazu Foxhole generic, filename und js (foxhole_all, foxhole_mail und foxhole_links bleiben aus). Freiwillige Spende: https://sanesecurity.com/donate/"
+            },
+            "sanesecurity_mirror": {
+              "type": "string",
+              "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^\\s]*/$",
+              "default": "https://mirror.seichter.de/sanesecurity/",
+              "description": "Bezugsadresse der Sanesecurity-Dateien (mit / am Ende), z. B. die private Adresse für Spender"
+            },
+            "urlhaus": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "auth_key"
+              ],
+              "description": "URLhaus von abuse.ch (schädliche URLs). Kostenlos nur für nicht gewerbliche Zwecke; gewerbliche Nutzung braucht ein Abo des Kunden (Spamhaus). Nur mit eigenem Auth-Key des Kunden.",
+              "properties": {
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^secret:[a-z0-9_]+$",
+                  "description": "Verweis auf secrets.yaml, z. B. secret:urlhaus_auth_key"
+                }
+              }
+            },
+            "securiteinfo": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "customer_id"
+              ],
+              "description": "SecuriteInfo; der Gratis-Plan ist nicht gewerblich, gewerbliche Nutzung nur mit bezahltem Vertrag des Kunden (Gold bzw. Reseller).",
+              "properties": {
+                "customer_id": {
+                  "type": "string",
+                  "pattern": "^secret:[a-z0-9_]+$",
+                  "description": "Verweis auf secrets.yaml"
+                }
+              }
+            },
+            "malwarepatrol": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "receipt"
+              ],
+              "description": "MalwarePatrol (Bezahlplan des Kunden; der kostenlose Plan ist eingestellt). Nur mit eigener Quittungsnummer des Kunden.",
+              "properties": {
+                "receipt": {
+                  "type": "string",
+                  "pattern": "^secret:[a-z0-9_]+$",
+                  "description": "Verweis auf secrets.yaml (Receipt des Kunden)"
+                },
+                "product": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "default": "8",
+                  "description": "Produktnummer bei MalwarePatrol (Vorgabe von fangfrisch: 8)"
+                }
+              }
+            },
+            "interserver": {
+              "type": "boolean",
+              "default": false,
+              "description": "InterServer/MailBaby (Webshells, Malware-Hashes); Nutzungsbedingungen unbekannt, erst nach Klärung einschalten (Standard aus)"
+            }
+          }
+        }
+      }
+    }
+  }
+}

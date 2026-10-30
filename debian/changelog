@@ -1,0 +1,35 @@
+havora-antivirus (0.2.0) unstable; urgency=medium
+
+  * clamd nur noch über den Unix-Socket /run/havora-antivirus/clamd.sock,
+    kein TCP 3310, Container ohne Netz. Zugriff über das Verzeichnis
+    (0750 hv-antivirus:hv-av-scan, systemd-tmpfiles): Module, die scannen,
+    nehmen ihren Dienstnutzer in die Gruppe hv-av-scan auf. Client-
+    Konfiguration für clamdscan in /usr/share/havora-antivirus.
+  * Dataset antivirus/db mit com.sun:auto-snapshot=false (auch havora
+    snapshot lässt es aus) und bashclub:zsync=false (keine Replikation).
+  * havora status (havora-core 0.10.0, status_checks): Dienste
+    „Virenscanner“ (WARN, solange antivirus.enabled fehlt) und
+    „Virensignaturen“ (Alter WARN ab 48 h, CRIT ab 96 h; freshclam
+    gescheitert CRIT; fangfrisch mit Fehler WARN, ohne fehlerfreien Lauf
+    seit 96 h CRIT). Eigener Checkmk-Local-Check entfällt.
+  * Quellen: Foxhole all, mail und links ausdrücklich aus; MalwarePatrol
+    nur mit Receipt des Kunden (antivirus.extra_signatures.malwarepatrol).
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 19:00:00 +0100
+
+havora-antivirus (0.1.0) unstable; urgency=medium
+
+  * Erste Fassung: Modul antivirus mit ClamAV als rootless Quadlets des
+    Dienstnutzers hv-antivirus (havora-antivirus-freshclam,
+    havora-antivirus-clamd, Image havora-antivirus/clamav 1.5), clamd auf
+    127.0.0.1:3310, Signaturen im Dataset antivirus/db.
+  * Schalter antivirus.enabled ohne Standardwert: Der Kunde entscheidet;
+    ohne Antwort läuft ClamAV und validate, apply und status warnen.
+  * Zusatzsignaturen per fangfrisch (Debian-Paket, Timer
+    havora-antivirus-fangfrisch): Sanesecurity standardmäßig an (nur
+    gepflegte Dateien), URLhaus, SecuriteInfo und InterServer nur auf
+    Wunsch mit eigenem Zugang des Kunden.
+  * havora-antivirus status (Checkmk-Local-Check, --json): Signaturalter,
+    clamd, Zusatzsignaturen; havora-antivirus scan und ping.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 12:00:00 +0100

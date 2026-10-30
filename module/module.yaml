@@ -1,0 +1,77 @@
+# Virenscanner (Paket havora-antivirus), rootless beim Dienstnutzer
+# hv-antivirus: clamd (Scan-Dienst für andere Module über den Unix-Socket
+# /run/havora-antivirus/clamd.sock, Zugriff für die Gruppe hv-av-scan),
+# freshclam (offizielle Signaturen) und fangfrisch (Zusatzsignaturen, Timer
+# auf dem Host). Der Kunde entscheidet mit antivirus.enabled, ob ClamAV
+# läuft (Bedarf etwa 1–1,5 GB RAM).
+name: antivirus
+package: havora-antivirus
+tier: base
+user: hv-antivirus
+datasets:
+  # Home: Konfiguration, Podman-Speicher (Image), Zustand von fangfrisch
+  - name: antivirus
+  # Signaturen (/var/lib/clamav im Container). Wegwerfdaten: werden
+  # ständig neu geschrieben und jederzeit neu geladen. Keine Snapshots
+  # (com.sun:auto-snapshot, auch havora snapshot lässt sie aus), keine
+  # Replikation (bashclub:zsync=false schließt das Kind auch unter einem
+  # mit all ausgewählten Eltern-Dataset aus)
+  - name: antivirus/db
+    properties:
+      "com.sun:auto-snapshot": "false"
+      "bashclub:zsync": "false"
+requires: [host]
+healthchecks: [havora-antivirus-freshclam, havora-antivirus-clamd]
+notices:
+  # Ohne Antwort läuft ClamAV (nie stillschweigend aus); havora validate,
+  # apply und status warnen, bis antivirus.enabled ausdrücklich gesetzt ist
+  - when: "config.antivirus.enabled is not defined"
+    path: antivirus/enabled
+    message: >-
+      keine Entscheidung, ob der Virenscanner ClamAV laufen soll. Er läuft,
+      bis antivirus.enabled ausdrücklich auf true oder false steht. ClamAV
+      braucht etwa 1–1,5 GB RAM; ohne ihn prüfen Mail und Dateiablage keine
+      Anhänge und Uploads auf Schadsoftware. Bitte den Kunden fragen und
+      die Antwort eintragen
+# Eigene Dienste in havora status (--checkmk, --json): Virenscanner (clamd,
+# Entscheidung des Kunden) und Virensignaturen (Alter, freshclam, fangfrisch)
+status_checks:
+  - run: bin/status
+files:
+  # Schalter und Pfade für havora-antivirus (fangfrisch als hv-antivirus,
+  # status); immer vorhanden, auch wenn ClamAV abgeschaltet ist. Im Home,
+  # weil /etc/havora nur root lesen darf
+  - template: antivirus.env.j2
+    dest: "{{ home }}/etc/antivirus.env"
+    owner: hv-antivirus
+  - template: clamd.conf.j2
+    dest: "{{ home }}/etc/clamd.conf"
+    when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+    owner: hv-antivirus
+    mode: "0640"
+    reload: [havora-antivirus-clamd.service]
+    restart: true
+  - template: freshclam.conf.j2
+    dest: "{{ home }}/etc/freshclam.conf"
+    when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+    owner: hv-antivirus
+    mode: "0640"
+    reload: [havora-antivirus-freshclam.service]
+    restart: true
+  # Kann Zugangsdaten bezahlter Quellen enthalten
+  - template: fangfrisch.conf.j2
+    dest: "{{ home }}/etc/fangfrisch.conf"
+    when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+    owner: hv-antivirus
+    mode: "0600"
+quadlets:
+  - file: havora-antivirus-freshclam.container
+    when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+  - file: havora-antivirus-clamd.container
+    when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+enable:
+  # Verzeichnis des Sockets (/run/havora-antivirus); beim Booten legt es
+  # systemd-tmpfiles an, beim ersten apply diese Unit (vor den Containern)
+  - havora-antivirus-rundir.service
+  # Läuft immer; prüft selbst, ob ClamAV eingeschaltet ist
+  - havora-antivirus-fangfrisch.timer

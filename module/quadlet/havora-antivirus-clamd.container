@@ -1,0 +1,48 @@
+# clamd: Scan-Dienst für die anderen Module (Mail, Dateiablage) nur über den
+# Unix-Socket /run/havora-antivirus/clamd.sock (Protokoll von clamd, z. B.
+# INSTREAM; Zugriff: Gruppe hv-av-scan). Kein Netz. Liest die
+# Signaturen von freshclam und fangfrisch nur und lädt sie nach Änderungen
+# selbst neu (SelfCheck). Bedarf etwa 1–1,5 GB RAM.
+[Unit]
+Description=Havora: Virenscanner (clamd)
+Wants=havora-antivirus-freshclam.service
+# freshclam ist erst gesund (aktiv), wenn die Datenbank vollständig ist
+After=havora-antivirus-freshclam.service
+ConditionPathIsMountPoint=%h/db
+
+[Container]
+Image=registry.havora-it.de/havora-antivirus/clamav:1.5
+ContainerName=havora-antivirus-clamd
+UserNS=keep-id
+Entrypoint=clamd
+Exec=--foreground --config-file=/etc/havora/clamd.conf
+Volume=%h/db:/var/lib/clamav:ro
+Volume=%h/etc/clamd.conf:/etc/havora/clamd.conf:ro
+# Verzeichnis des Sockets (systemd-tmpfiles, havora-antivirus.conf); fehlt
+# es, scheitert der Start sichtbar
+Volume=/run/havora-antivirus:/run/clamav
+# clamd braucht kein Netz: nur der Socket
+Network=none
+Environment=TZ={{ config.customer.timezone }}
+NoNewPrivileges=true
+DropCapability=all
+# clamdcheck.sh des Images fragt TCP 3310; hier über den Socket
+HealthCmd=clamdscan --config-file=/etc/havora/clamd.conf --ping 1
+HealthInterval=30s
+HealthStartPeriod=5m
+HealthRetries=3
+Notify=healthy
+HealthOnFailure=kill
+AutoUpdate=registry
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=600
+# Gemessen (E2E): 1,1 GB mit offiziellen Signaturen und Sanesecurity;
+# Neuladen ohne zweite Kopie (ConcurrentDatabaseReload no)
+MemoryHigh=1536M
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

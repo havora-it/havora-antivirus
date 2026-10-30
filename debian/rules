@@ -1,0 +1,8 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+# Aktivieren und Starten übernimmt havora apply (module.yaml: enable)
+override_dh_installsystemd:
+	dh_installsystemd --name=havora-antivirus-fangfrisch --no-enable --no-start --no-stop-on-upgrade
+	dh_installsystemd --name=havora-antivirus-rundir --no-enable --no-start --no-stop-on-upgrade

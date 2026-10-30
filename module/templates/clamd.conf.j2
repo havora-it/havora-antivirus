@@ -1,0 +1,30 @@
+# Von havora verwaltet (Modul antivirus); Änderungen in der Antwortdatei.
+# clamd im Container havora-antivirus-clamd, Protokoll siehe clamd(8).
+Foreground yes
+# Ohne LogFile schreibt clamd nach stdout (Journal des Dienstnutzers)
+LogTime no
+LogClean no
+ExtendedDetectionInfo yes
+DatabaseDirectory /var/lib/clamav
+# Nur Unix-Socket, kein TCP. /run/clamav ist im Container das Verzeichnis
+# /run/havora-antivirus des Hosts (0750 hv-antivirus:hv-av-scan): Zugriff
+# haben root und die Gruppe hv-av-scan über das Verzeichnis. Der Socket
+# selbst ist für alle beschreibbar, damit auch Container der Module in der
+# Gruppe (eigener User-Namespace, ohne Zusatzgruppen) ihn nutzen können,
+# wenn sie ihn per Bind-Mount einbinden.
+LocalSocket /run/clamav/clamd.sock
+LocalSocketMode 666
+FixStaleSocket yes
+MaxConnectionQueueLength 30
+MaxThreads 10
+# Neue Signaturen (freshclam, fangfrisch) alle 10 Minuten übernehmen
+SelfCheck 600
+# Neuladen ohne zweite Kopie der Datenbank im Speicher; Scans warten so
+# lange (einige Sekunden)
+ConcurrentDatabaseReload no
+StreamMaxLength {{ config.antivirus.limits.max_file_size_mb }}M
+MaxFileSize {{ config.antivirus.limits.max_file_size_mb }}M
+MaxScanSize {{ config.antivirus.limits.max_scan_size_mb }}M
+# Verschlüsselte Archive und Dokumente melden (Heuristics.Encrypted.*)
+AlertEncrypted {{ "yes" if config.antivirus.limits.alert_encrypted else "no" }}
+Bytecode yes
