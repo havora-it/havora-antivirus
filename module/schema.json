@@ -4,7 +4,7 @@
     "antivirus": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Virenscanner ClamAV (Basismodul havora-antivirus): clamd für Mail und Dateiablage auf 127.0.0.1:3310, Signaturen per freshclam, Zusatzsignaturen per fangfrisch.",
+      "description": "Virenscanner ClamAV (Basismodul havora-antivirus): clamd für Mail und Dateiablage über den Unix-Socket /run/havora-antivirus/clamd.sock (Gruppe hv-av-scan), Signaturen per freshclam, Zusatzsignaturen per fangfrisch.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -57,12 +57,12 @@
         "extra_signatures": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Zusatzsignaturen per fangfrisch, direkt von der Quelle auf diesen Server (kein zentraler Spiegel). Lizenzen: freehold-docs, architektur/lizenzen.md.",
+          "description": "Zusatzsignaturen per fangfrisch, direkt von der Quelle auf diesen Server (kein zentraler Spiegel von Spille IT). Lizenznehmer ist der Kunde: Abos und Keys schließt er selbst ab, nie ein gemeinsamer Key. Lizenzen: freehold-docs, architektur/lizenzen.md.",
           "properties": {
             "sanesecurity": {
               "type": "boolean",
               "default": true,
-              "description": "Sanesecurity (Phishing, Spam, Makros, gefährliche Dateinamen): gewerbliche Nutzung erlaubt (Spende erbeten), nur gepflegte Dateien mit geringem Fehlalarmrisiko"
+              "description": "Sanesecurity (Phishing, Spam, Makros, gefährliche Dateinamen): für Firmen kostenlos nutzbar, Weiterverbreitung nur mit Erlaubnis. Nur gepflegte Dateien mit niedrigem bzw. mittlerem Fehlalarmrisiko, dazu Foxhole generic, filename und js (foxhole_all, foxhole_mail und foxhole_links bleiben aus). Freiwillige Spende: https://sanesecurity.com/donate/"
             },
             "sanesecurity_mirror": {
               "type": "string",
@@ -73,8 +73,10 @@
             "urlhaus": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["auth_key"],
-              "description": "URLhaus von abuse.ch (schädliche URLs). Kostenlos nur für nicht gewerbliche Zwecke; gewerbliche Nutzung braucht ggf. ein Abo bei Spamhaus. Nur mit eigenem Auth-Key des Kunden.",
+              "required": [
+                "auth_key"
+              ],
+              "description": "URLhaus von abuse.ch (schädliche URLs). Kostenlos nur für nicht gewerbliche Zwecke; gewerbliche Nutzung braucht ein Abo des Kunden (Spamhaus). Nur mit eigenem Auth-Key des Kunden.",
               "properties": {
                 "auth_key": {
                   "type": "string",
@@ -86,8 +88,10 @@
             "securiteinfo": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["customer_id"],
-              "description": "SecuriteInfo; gewerbliche Nutzung nur mit bezahltem Vertrag des Kunden (Gold bzw. Reseller), Basic-Konto nur 1 IP.",
+              "required": [
+                "customer_id"
+              ],
+              "description": "SecuriteInfo; der Gratis-Plan ist nicht gewerblich, gewerbliche Nutzung nur mit bezahltem Vertrag des Kunden (Gold bzw. Reseller).",
               "properties": {
                 "customer_id": {
                   "type": "string",
@@ -96,10 +100,31 @@
                 }
               }
             },
+            "malwarepatrol": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "receipt"
+              ],
+              "description": "MalwarePatrol (Bezahlplan des Kunden; der kostenlose Plan ist eingestellt). Nur mit eigener Quittungsnummer des Kunden.",
+              "properties": {
+                "receipt": {
+                  "type": "string",
+                  "pattern": "^secret:[a-z0-9_]+$",
+                  "description": "Verweis auf secrets.yaml (Receipt des Kunden)"
+                },
+                "product": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "default": "8",
+                  "description": "Produktnummer bei MalwarePatrol (Vorgabe von fangfrisch: 8)"
+                }
+              }
+            },
             "interserver": {
               "type": "boolean",
               "default": false,
-              "description": "InterServer/MailBaby (Webshells, Malware-Hashes); Nutzungsbedingungen unbekannt, erst nach Klärung einschalten"
+              "description": "InterServer/MailBaby (Webshells, Malware-Hashes); Nutzungsbedingungen unbekannt, erst nach Klärung einschalten (Standard aus)"
             }
           }
         }

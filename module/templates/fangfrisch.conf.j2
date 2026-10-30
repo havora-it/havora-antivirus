@@ -13,6 +13,13 @@ on_update_exec =
 [sanesecurity]
 enabled = {{ "yes" if extra.sanesecurity else "no" }}
 prefix = {{ extra.sanesecurity_mirror }}
+# Hohes Fehlalarmrisiko (Sanesecurity: High), ausdrücklich aus; Foxhole
+# generic, filename und js (Low bzw. Med) bleiben an
+url_foxhole_all_cdb = disabled
+url_foxhole_all_ndb = disabled
+url_foxhole_links = disabled
+url_foxhole_mail = disabled
+url_winnow_phish_complete = disabled
 # Nicht mehr gepflegt, leere Platzhalter bzw. Bezahlprodukt (Stand 2026-10)
 url_bofhland_cracked_url = disabled
 url_bofhland_malware_attach = disabled
@@ -62,5 +69,11 @@ enabled = no
 enabled = {{ "yes" if extra.interserver else "no" }}
 
 [malwarepatrol]
-# Kostenloser Plan seit 2024-10 eingestellt
+{% if extra.malwarepatrol is defined %}
+# Bezahlplan des Kunden (kostenloser Plan seit 2024-10 eingestellt)
+enabled = yes
+receipt = {{ secret(extra.malwarepatrol.receipt[7:]) }}
+product = {{ extra.malwarepatrol.product }}
+{% else %}
 enabled = no
+{% endif %}
