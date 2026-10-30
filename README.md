@@ -4,12 +4,20 @@ Virenscanner für Havora Workspace: Paket `havora-antivirus` (Modul `antivirus`,
 
 | Teil | Wie | Wo |
 |---|---|---|
-| `havora-antivirus-clamd` | Quadlet, Image `havora-antivirus/clamav:1.5` | Scan-Dienst auf `127.0.0.1:3310` für andere Module (Mail, Dateiablage) |
+| `havora-antivirus-clamd` | Quadlet, Image `havora-antivirus/clamav:1.5`, ohne Netz | Scan-Dienst für andere Module (Mail, Dateiablage) nur über den Unix-Socket `/run/havora-antivirus/clamd.sock` |
 | `havora-antivirus-freshclam` | Quadlet, dasselbe Image | offizielle Signaturen von `database.clamav.net`, `antivirus.freshclam.checks` Abrufe am Tag |
 | `havora-antivirus-fangfrisch.timer` | systemd auf dem Host, Debian-Paket `fangfrisch`, als `hv-antivirus` | Zusatzsignaturen alle 15 Minuten prüfen (Abstand je Quelle: `interval`) |
-| `havora-antivirus status` | Checkmk-Local-Check `/usr/lib/check_mk_agent/local/havora-antivirus` | clamd, Signaturalter, Zusatzsignaturen |
+| `havora-antivirus-rundir.service` | systemd auf dem Host (`systemd-tmpfiles`) | legt `/run/havora-antivirus` (0750 `hv-antivirus:hv-av-scan`) beim ersten `apply` an; beim Booten `systemd-tmpfiles-setup` |
+| `havora-antivirus status` | `status_checks` von havora-core (ab 0.10.0) | Dienste „Havora Virenscanner“ und „Havora Virensignaturen“ in `havora status` (`--checkmk`, `--json`, Tabelle) |
 
-Daten: `/srv/hv/antivirus` (Dataset `<pool>/hv/antivirus`, Konfiguration unter `etc/`, Zustand von fangfrisch unter `fangfrisch/`), Signaturen in `/srv/hv/antivirus/db` (eigenes Dataset `antivirus/db`, wird ständig neu geschrieben und braucht keine Sicherung).
+Daten: `/srv/hv/antivirus` (Dataset `<pool>/hv/antivirus`, Konfiguration unter `etc/`, Zustand von fangfrisch unter `fangfrisch/`), Signaturen in `/srv/hv/antivirus/db`.
+
+**Signaturen sind Wegwerfware:** eigenes Dataset `<pool>/hv/antivirus/db` mit
+
+- `com.sun:auto-snapshot=false`: keine Snapshots durch zfs-auto-snapshot, und `havora snapshot` (vor apt und Container-Updates) lässt Datasets mit dieser Eigenschaft aus (havora-core 0.10.0). bashclub OS selbst sichert nur das Boot Environment (`bashclub-be`), nicht `<pool>/hv`.
+- `bashclub:zsync=false`: bashclub-zsync repliziert Datasets, deren Tag-Eigenschaft (Standard `bashclub:zsync`) `all` oder `subvols` ist, auch geerbt. Ein lokal gesetzter anderer Wert am Kind (`false`) nimmt es samt Kindern aus, auch wenn `<pool>/hv` mit `all` ausgewählt ist; zsync führt es dann als bewusst ausgenommen („excluded“). Wer in `zsync.conf` einen anderen `tag` nutzt, setzt diesen am Dataset auf `false`.
+
+Fehlen sie, lädt freshclam alles neu (etwa 120 MB) und fangfrisch die Zusatzsignaturen; havora apply legt das Dataset wieder an und setzt die Eigenschaften auch bei bestehenden Datasets.
 
 ## Schalter: Der Kunde entscheidet
 
@@ -18,8 +26,14 @@ antivirus:
   enabled: true        # oder false; bewusst ohne Standardwert
 ```
 
-- **Fehlt `enabled`**, läuft ClamAV trotzdem (nie stillschweigend aus). `havora validate` und `apply` melden `WARNUNG antivirus/enabled: …` mit dem RAM-Bedarf, `havora status` und Checkmk zeigen die Konfiguration als WARN, bis die Antwort eingetragen ist.
-- **`false`**: `havora apply` stoppt und entfernt beide Container, Port 3310 ist frei, der fangfrisch-Timer tut nichts. Signaturen und Konfiguration bleiben. Checkmk meldet `0 "Havora Virenscanner" - abgeschaltet (antivirus.enabled: false)`.
+- **Fehlt `enabled`**, läuft ClamAV trotzdem (nie stillschweigend aus). `havora validate` und `apply` melden `WARNUNG antivirus/enabled: …` mit dem RAM-Bedarf. `havora status` meldet `WARN Virenscanner: Kunde hat nicht entschieden (antivirus.enabled setzen)` (Checkmk: `1 "Havora Virenscanner" - Kunde hat nicht entschieden …`), dazu die Konfiguration als WARN, bis die Antwort eingetragen ist.
+- **`false`**: `havora apply` stoppt und entfernt beide Container, der Socket verschwindet, der fangfrisch-Timer tut nichts. Signaturen und Konfiguration bleiben. Checkmk meldet `0 "Havora Virenscanner" - abgeschaltet (antivirus.enabled: false)`.
+
+**Frage im Installer (immer stellen):** Den Installer gibt es noch nicht, eine Liste seiner Fragen in freehold-docs auch nicht; deshalb steht die Frage hier. Er muss sie immer stellen, auch bei einer Antwortdatei ohne `antivirus.enabled`, und die Antwort eintragen:
+
+> Virenscanner ClamAV einschalten? Er prüft Mail-Anhänge und hochgeladene Dateien auf Schadsoftware und braucht etwa 1–1,5 GB Arbeitsspeicher. [J/n]
+
+Vorgabe ist „ja“ (Entscheidung Thorsten 2026-10-30: wichtig, Standard an).
 - **Speicher:** clamd belegt mit den offiziellen Signaturen etwa 1 GB (gemessen), mit Zusatzsignaturen etwas mehr; `MemoryHigh=1536M`, `MemoryMax=2G`. Neu geladen wird ohne zweite Kopie im Speicher (`ConcurrentDatabaseReload no`); Scans warten dabei einige Sekunden.
 
 Weitere Einstellungen (alle mit Standardwert): `freshclam.checks` (12), `freshclam.private_mirror`, `limits.max_file_size_mb` (100), `limits.max_scan_size_mb` (400), `limits.alert_encrypted` (false), `extra_signatures` (siehe unten). Schema: `module/schema.json`.
@@ -31,17 +45,28 @@ Jeder Server lädt direkt von der Quelle; Spille IT spiegelt nichts. Einzelheite
 | Quelle | Standard | Grund |
 |---|---|---|
 | ClamAV/Cisco Talos (freshclam) | an | vorgesehener Weg; höchstens stündlich, Begrenzung je IP |
-| Sanesecurity (`extra_signatures.sanesecurity`) | an | gewerbliche Nutzung ausdrücklich frei (Spende und Mitteilung erbeten), Spiegeln verboten. Nur gepflegte Dateien; tote bzw. leere (bofhland, winnow, phishtank, malware.expert, hackingteam …) sind abgeschaltet. Bezug über `https://mirror.seichter.de/sanesecurity/`, für Spender die private Adresse in `sanesecurity_mirror` |
-| URLhaus (`extra_signatures.urlhaus.auth_key`) | aus | Auth-Key Pflicht, kostenlos nur nicht gewerblich; gewerblich ggf. Abo bei Spamhaus. Nur mit Key des Kunden |
-| SecuriteInfo (`extra_signatures.securiteinfo.customer_id`) | aus | gewerbliche Nutzung nur mit bezahltem Vertrag des Kunden |
+| Sanesecurity (`extra_signatures.sanesecurity`) | an | gewerbliche Nutzung ausdrücklich frei (Spende und Mitteilung erbeten), Weiterverbreitung bzw. Spiegeln ohne Erlaubnis verboten. Nur gepflegte Dateien mit niedrigem bzw. mittlerem Fehlalarmrisiko, dazu Foxhole `generic`, `filename` und `js`; Foxhole `all`, `mail` und `links` (hohes Risiko) sowie tote bzw. leere Dateien (bofhland, winnow, phishtank, hackingteam …) und das Bezahlprodukt `malware.expert.*` sind aus. Bezug über `https://mirror.seichter.de/sanesecurity/`, für Spender die private Adresse in `sanesecurity_mirror` |
+| URLhaus (`extra_signatures.urlhaus.auth_key`) | aus | Auth-Key Pflicht, kostenlos nur nicht gewerblich; gewerblich Abo des Kunden (Spamhaus). Nur mit Key des Kunden |
+| SecuriteInfo (`extra_signatures.securiteinfo.customer_id`) | aus | Gratis-Plan nicht gewerblich; nur mit bezahltem Vertrag des Kunden |
+| MalwarePatrol (`extra_signatures.malwarepatrol.receipt`) | aus | kostenloser Plan eingestellt; nur mit Bezahlplan (Receipt) des Kunden |
 | InterServer (`extra_signatures.interserver`) | aus | keine Nutzungsbedingungen veröffentlicht |
-| MalwarePatrol | nicht angeboten | kostenloser Plan eingestellt |
+| LMD (Linux Malware Detect) | nicht angeboten | – |
+
+**Der Kunde ist Lizenznehmer** (ADR 0024): Abos und Keys für URLhaus, SecuriteInfo und MalwarePatrol schließt er selbst ab; sie stehen in seiner `secrets.yaml` (`secret:<name>`). Spille IT stellt nie einen gemeinsamen Key.
+
+**Spende an Sanesecurity (freiwillig):** Sanesecurity wird in der Freizeit gepflegt und ist für Firmen kostenlos nutzbar. Als angemessene freiwillige Spende empfehlen wir etwa 100 € pro Jahr (Sanesecurity nennt für Firmen mindestens 100 USD): <https://sanesecurity.com/donate/>. Spender bekommen eine nicht öffentliche, schnellere Download-Adresse; sie gehört in `antivirus.extra_signatures.sanesecurity_mirror`.
 
 **Privater Mirror:** Cisco empfiehlt ab mehr als 10 Servern **in einem Netz** einen eigenen Mirror (cvdupdate) und begrenzt Downloads je IP. Kundenserver haben je eine eigene IP; ein zentraler Mirror bei Spille IT ist nicht gebaut. Ob er Signaturen an Kundenserver weitergeben dürfte, ist bei Cisco nicht geregelt (offen). Beim Selfhosting mit mehreren Servern hinter einer IP: `antivirus.freshclam.private_mirror` auf den eigenen Mirror setzen.
 
 ## Schnittstelle für andere Module
 
-clamd auf `127.0.0.1:3310` (clamd-Protokoll, z. B. `zINSTREAM`, Antwort `stream: OK` bzw. `stream: <Name> FOUND`). Größte Datei: `limits.max_file_size_mb`. Ohne Authentifizierung: Jeder Prozess auf dem Host kann scannen. Ein Modul, das clamd nutzt, sollte `antivirus.enabled: false` berücksichtigen (dann ist der Port zu).
+clamd nur über den Unix-Socket **`/run/havora-antivirus/clamd.sock`** (clamd-Protokoll, z. B. `zINSTREAM`, Antwort `stream: OK` bzw. `stream: <Name> FOUND`), kein TCP. Größte Datei: `limits.max_file_size_mb`.
+
+**Zugriff über Dateirechte, ohne eigene Authentifizierung:** Das Verzeichnis `/run/havora-antivirus` gehört `hv-antivirus:hv-av-scan` mit `0750`; den Socket legt clamd im rootless Container (`UserNS=keep-id`, also als `hv-antivirus`) mit `0666` an. Durch das Verzeichnis kommen nur root, `hv-antivirus` und die Gruppe `hv-av-scan` (legt das Paket an). Ein Modul, das scannen will, nimmt seinen Dienstnutzer in die Gruppe auf (`usermod -aG hv-av-scan hv-mail`; havora-core hat dafür noch keinen Eintrag in `module.yaml`).
+
+- **Auf dem Host:** `clamdscan --config-file=/usr/share/havora-antivirus/clamdscan.conf --stream DATEI` (Paket `clamdscan`); `--stream` bzw. `--fdpass` ist nötig, weil clamd die Dateien des Hosts nicht sieht.
+- **Aus einem Container des Moduls:** Socket per Bind-Mount einbinden, z. B. `Volume=/run/havora-antivirus/clamd.sock:/run/clamav/clamd.sock`. Den Pfad löst Podman als Dienstnutzer (mit der Gruppe) auf; im Container gelten die Zusatzgruppen nicht mehr, deshalb ist der Socket selbst `0666`. Der Schutz ist das Verzeichnis.
+- Ist `antivirus.enabled: false`, gibt es keinen Socket; das Modul sollte das berücksichtigen.
 
 Von Hand:
 
@@ -53,19 +78,21 @@ havora-antivirus status [--json]
 
 ## Monitoring
 
-`havora-antivirus status` (Checkmk-Local-Check, `--json`):
+`havora status` (`--checkmk`, `--json`, Tabelle) zeigt über `status_checks` (havora-core 0.10.0) zwei Dienste; `havora-antivirus status` gibt dieselben Zeilen aus, `--json` mit Einzelheiten.
 
-- `Havora Virenscanner`: clamd antwortet (geladene Version), CRIT sonst
-- `Havora Virenscanner Signaturen`: Alter der täglichen Datenbank aus dem Kopf von `daily.cvd`/`.cld`, WARN ab 48 h, CRIT ab 96 h
-- `Havora Virenscanner Zusatzsignaturen`: letzter fehlerfreier fangfrisch-Lauf, WARN ab 12 h, CRIT ab 48 h
+- **Havora Virenscanner:** clamd antwortet über den Socket (geladene Version), sonst CRIT. WARN „Kunde hat nicht entschieden (antivirus.enabled setzen)“, solange die Antwort fehlt. OK „abgeschaltet“ bei `enabled: false`.
+- **Havora Virensignaturen:** schlechtester Zustand aus
+  - Alter der täglichen Signaturen (Erstellungszeit im Kopf von `daily.cvd`/`.cld`): **WARN ab 48 h, CRIT ab 96 h** (Metrik `age_hours`). Das deckt auch einen freshclam ab, der läuft, aber nichts bekommt (Sperre bei Cisco, kein Netz).
+  - freshclam-Container gescheitert (`failed`): CRIT.
+  - fangfrisch: letzter Lauf mit Fehler oder Timer-Lauf gescheitert: WARN; letzter fehlerfreier Lauf älter als 48 h WARN, 96 h CRIT (Metrik `extra_age_hours`); noch nie fehlerfrei und seit 96 h Fehler: CRIT.
 
-`havora status` (havora-core 0.8.0) zeigt die beiden Container mit Health, aber nicht das Signaturalter: Das Modul-Interface kennt keine eigenen Prüfungen der Module. Deshalb der eigene Local-Check wie bei havora-crowdsec.
+Probleme stehen im Text vorne. Zum Prüfen der Schwellen verschiebt `HAVORA_ANTIVIRUS_NOW=<Unix-Zeit>` die Uhr (auch durch `havora status` hindurch). Ein eigener Checkmk-Local-Check entfällt.
 
 ## Tests
 
 - `tests/run-in-container.sh`: Lint, Paketbau, lintian, Installationstest, pytest (Templates gegen das Schema, CLI mit nachgebautem clamd, fangfrisch-Konfiguration mit dem echten fangfrisch). Läuft so auch in der CI.
 - `tests/render.py <freehold-core> <ausgabe> [antwortdatei]`: rendert mit dem echten havora-core (Schema, Hinweise).
-- `tests/vm/run-e2e.sh`: E2E auf dem Proxmox der Sandbox (bashclub OS aus der ISO): apply, freshclam und clamd healthy, EICAR erkannt, fangfrisch-Lauf, Status, Hinweis ohne Antwort, Schalter aus (kein Container) und an, Neustart.
+- `tests/vm/run-e2e.sh`: E2E auf dem Proxmox der Sandbox (bashclub OS aus der ISO): apply, freshclam und clamd healthy, EICAR über den Socket (auch per clamdscan als Nutzer in `hv-av-scan`, abgewiesen außerhalb der Gruppe), Dataset ohne Snapshot, zsync-Ausschluss, fangfrisch-Lauf, Status mit künstlich gealterten Signaturen, Hinweis ohne Antwort, Schalter aus (kein Container) und an, Neustart.
 
 ## Lizenz
 
