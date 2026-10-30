@@ -28,10 +28,12 @@ notices:
       Anhänge und Uploads auf Schadsoftware. Bitte den Kunden fragen und
       die Antwort eintragen
 files:
-  # Schalter und Pfade für havora-antivirus (fangfrisch, status); immer
-  # vorhanden, auch wenn ClamAV abgeschaltet ist
+  # Schalter und Pfade für havora-antivirus (fangfrisch als hv-antivirus,
+  # status); immer vorhanden, auch wenn ClamAV abgeschaltet ist. Im Home,
+  # weil /etc/havora nur root lesen darf
   - template: antivirus.env.j2
-    dest: /etc/havora/antivirus.env
+    dest: "{{ home }}/etc/antivirus.env"
+    owner: hv-antivirus
   - template: clamd.conf.j2
     dest: "{{ home }}/etc/clamd.conf"
     when: "config.antivirus.enabled is not defined or config.antivirus.enabled"

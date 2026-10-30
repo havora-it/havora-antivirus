@@ -32,7 +32,7 @@ ROOT = Path(os.environ.get("HAVORA_ANTIVIRUS_ROOT", "/"))
 FANGFRISCH = os.environ.get("HAVORA_ANTIVIRUS_FANGFRISCH", "fangfrisch")
 CLAMD = os.environ.get("HAVORA_ANTIVIRUS_CLAMD", "127.0.0.1:3310")
 
-ENV_FILE = "/etc/havora/antivirus.env"
+ENV_FILE = "/srv/hv/antivirus/etc/antivirus.env"
 DEFAULT_HOME = "/srv/hv/antivirus"
 TIMEOUT = 10                    # Sekunden für Verbindungen zu clamd
 CHUNK = 1 << 16                 # INSTREAM-Blockgröße
@@ -54,7 +54,7 @@ def path(p):
 
 
 def settings():
-    """Inhalt von /etc/havora/antivirus.env; None, solange havora apply nicht lief."""
+    """Inhalt von /srv/hv/antivirus/etc/antivirus.env; None, solange havora apply nicht lief."""
     try:
         text = path(ENV_FILE).read_text()
     except FileNotFoundError:

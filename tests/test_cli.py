@@ -36,8 +36,7 @@ def setup(root, enabled=1, answered=1, extra=True, age_hours=3):
     home = root / "srv/hv/antivirus"
     (home / "db").mkdir(parents=True)
     (home / "etc").mkdir()
-    (root / "etc/havora").mkdir(parents=True)
-    (root / "etc/havora/antivirus.env").write_text(
+    (home / "etc/antivirus.env").write_text(
         f"# Kommentar\nHAVORA_ANTIVIRUS_ENABLED={enabled}\nHAVORA_ANTIVIRUS_ANSWERED={answered}\n"
         "HAVORA_ANTIVIRUS_HOME=/srv/hv/antivirus\n")
     cvd(home / "db/main.cvd", 63, 3287027, NOW - 300 * 86400)
@@ -223,7 +222,7 @@ def test_fangfrisch_disabled_or_no_sources(tmp_path, monkeypatch):
     script, log = fake_fangfrisch(tmp_path)
     tool = load(monkeypatch, tmp_path, fangfrisch=script)
     assert tool.run_fangfrisch(now=NOW) == 0 and not log.exists()
-    (tmp_path / "etc/havora/antivirus.env").write_text("HAVORA_ANTIVIRUS_ENABLED=1\n")
+    (tmp_path / "srv/hv/antivirus/etc/antivirus.env").write_text("HAVORA_ANTIVIRUS_ENABLED=1\n")
     (tmp_path / "srv/hv/antivirus/etc/fangfrisch.conf").write_text("[sanesecurity]\nenabled = no\n")
     assert tool.run_fangfrisch(now=NOW) == 0 and not log.exists()
     assert tool.read_state("/srv/hv/antivirus")["text"] == "keine Quellen aktiviert"

@@ -5,7 +5,7 @@ After=network-online.target
 Wants=network-online.target
 # Schalter und Pfade schreibt havora apply; Signaturen nur im eingehängten
 # Dataset antivirus/db
-ConditionPathExists=/etc/havora/antivirus.env
+ConditionPathExists=/srv/hv/antivirus/etc/antivirus.env
 ConditionPathIsMountPoint=/srv/hv/antivirus/db
 
 [Service]
@@ -14,7 +14,8 @@ User=hv-antivirus
 ExecStart=/usr/sbin/havora-antivirus fangfrisch
 Nice=10
 ProtectSystem=strict
-ReadWritePaths=/srv/hv/antivirus/db /srv/hv/antivirus/fangfrisch
+# Signaturen (db) und Zustand (fangfrisch/, legt der erste Lauf an)
+ReadWritePaths=/srv/hv/antivirus
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

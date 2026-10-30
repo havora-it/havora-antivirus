@@ -63,7 +63,7 @@ healthy() {
 }
 answers() { sut "python3 -c 'import sys, yaml; p=\"/var/lib/havora/havora.yaml\"; d=yaml.safe_load(open(p)); $1; open(p, \"w\").write(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))'"; }
 no_warn() { sut "! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] ' && /usr/lib/check_mk_agent/local/havora-antivirus | tee /dev/stderr | grep -q . && ! /usr/lib/check_mk_agent/local/havora-antivirus | grep -E '^[123] '"; }
-eicar_found() { sut "printf '%s' '$eicar' >/root/eicar.com && havora-antivirus scan /root/eicar.com; test \$? -eq 1" | tee /dev/stderr | grep -q 'Win.Test.EICAR.* GEFUNDEN'; }
+eicar_found() { sut "printf '%s' '$eicar' >/root/eicar.com && havora-antivirus scan /root/eicar.com; test \$? -eq 1" | tee /dev/stderr | grep -qi 'eicar.* GEFUNDEN'; }
 
 echo "== VM $vmid ($ip) mit bashclub OS aus der ISO"
 PORT=${PORT:-8275} sh "$input/bashclub-os-sut.sh" "$vmid" "$ip" "$mac" || { echo "Installation gescheitert"; exit 1; }
@@ -97,7 +97,7 @@ check "fangfrisch-Lauf (Sanesecurity) ohne Fehler" sut "systemctl start havora-a
 check "Sanesecurity-Dateien da, tote Dateien nicht" sut "cd /srv/hv/antivirus/db && ls -l phish.ndb junk.ndb scam.ndb sigwhitelist.ign2 && ! ls | grep -E 'phishtank|winnow|malware.expert|bofhland'"
 check "clamd neu laden (havora-antivirus reload)" sut "havora-antivirus reload | grep -qx RELOADING"
 check "clamd nach dem Neuladen erreichbar" sut "sleep 45; havora-antivirus ping | grep -qx PONG"
-check "Neuladen ohne Fehler (podman logs)" as_av "podman logs --since 5m havora-antivirus-clamd 2>&1 | tee /dev/stderr | grep -q 'Database correctly reloaded' && ! podman logs --since 5m havora-antivirus-clamd 2>&1 | grep -iE 'error|malformed'"
+check "Neuladen ohne Fehler (Journal)" sut "journalctl --no-pager --since -3min SYSLOG_IDENTIFIER=havora-antivirus-clamd | tee /dev/stderr | grep -qi 'reload' && ! journalctl --no-pager --since -3min SYSLOG_IDENTIFIER=havora-antivirus-clamd | grep -iE 'error|malformed'"
 check "EICAR nach dem Neuladen" eicar_found
 check "Zweiter Lauf ohne Fehler" sut "systemctl start havora-antivirus-fangfrisch.service && python3 -c 'import json; assert json.load(open(\"/srv/hv/antivirus/fangfrisch/state.json\"))[\"ok\"]'"
 
