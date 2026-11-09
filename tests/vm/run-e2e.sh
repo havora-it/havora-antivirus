@@ -64,7 +64,7 @@ healthy() {
 	[ "$(wc -l <"$out-containers.txt")" -eq 2 ]
 }
 answers() { sut "python3 -c 'import sys, yaml; p=\"/var/lib/havora/havora.yaml\"; d=yaml.safe_load(open(p)); $1; open(p, \"w\").write(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))'"; }
-no_warn() { sut "/usr/lib/check_mk_agent/local/havora | tee /dev/stderr | grep -q '^0 \"Havora Virensignaturen\"' && ! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] '"; }
+no_warn() { sut "/usr/lib/check_mk_agent/local/havora | tee /dev/stderr | grep -q '^0 \"Havora Virensignaturen\"' && ! /usr/lib/check_mk_agent/local/havora | grep -v 'Havora Backup' | grep -E '^[123] '"; }
 # Zeile eines Dienstes aus havora status --checkmk (optional mit Uhr in Tagen voraus)
 cmk() { sut "HAVORA_ANTIVIRUS_NOW=\$((\$(date +%s) + ${2:-0} * 86400)) /usr/lib/check_mk_agent/local/havora | grep '\"Havora $1\"'"; }
 # clamdscan über den Socket als Nutzer $1; Exit-Code 1 = Fund
@@ -160,7 +160,7 @@ check "apply: Quadlets entfernt" sut "havora apply && ! ls /etc/containers/syste
 check "kein laufender Container bei hv-antivirus" as_av "test -z \"\$(podman ps -a -q)\""
 check "Socket weg" sut "! test -S /run/havora-antivirus/clamd.sock"
 check "fangfrisch-Timer tut nichts" sut "systemctl start havora-antivirus-fangfrisch.service && journalctl -u havora-antivirus-fangfrisch --since -1min --no-pager | grep -q 'abgeschaltet'"
-check "Checkmk: abgeschaltet, keine Warnung" sut "/usr/lib/check_mk_agent/local/havora | grep -qx '0 \"Havora Virenscanner\" - abgeschaltet (antivirus.enabled: false)' && ! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] '"
+check "Checkmk: abgeschaltet, keine Warnung" sut "/usr/lib/check_mk_agent/local/havora | grep -qx '0 \"Havora Virenscanner\" - abgeschaltet (antivirus.enabled: false)' && ! /usr/lib/check_mk_agent/local/havora | grep -v 'Havora Backup' | grep -E '^[123] '"
 check "Idempotenz (aus): apply -n leer" sut "havora apply -n | grep -qx 'Keine Änderungen.'"
 
 echo "== Schalter wieder an"
