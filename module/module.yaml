@@ -6,7 +6,7 @@
 # läuft (Bedarf etwa 1–1,5 GB RAM).
 name: antivirus
 package: havora-antivirus
-tier: base
+tier: required
 user: hv-antivirus
 datasets:
   # Home: Konfiguration, Podman-Speicher (Image), Zustand von fangfrisch
