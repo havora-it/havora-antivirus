@@ -30,6 +30,7 @@
           }
         },
         "limits": {
+          "description": "Grenzen der Prüfung durch clamd (Dateigröße, entpackte Datenmenge, verschlüsselte Archive); ohne Angabe gelten die Standards der Unterfelder",
           "type": "object",
           "additionalProperties": false,
           "properties": {
