@@ -105,9 +105,13 @@ havora-antivirus status [--json]
 
 - **Havora Virenscanner:** clamd antwortet über den Socket (geladene Version), sonst CRIT. WARN „Kunde hat nicht entschieden (antivirus.enabled setzen)“, solange die Antwort fehlt. OK „abgeschaltet“ bei `enabled: false`.
 - **Havora Virensignaturen:** schlechtester Zustand aus
-  - Alter der täglichen Signaturen (Erstellungszeit im Kopf von `daily.cvd`/`.cld`): **WARN ab 48 h, CRIT ab 96 h** (Metrik `age_hours`). Das deckt auch einen freshclam ab, der läuft, aber nichts bekommt (Sperre bei Cisco, kein Netz).
+  - Stand der offiziellen Signaturen: Versionen aus den Köpfen von `main`/`daily` (`.cvd`/`.cld`) gegen die von ClamAV veröffentlichte Version (TXT `current.cvd.clamav.net`, Format `ClamAV:main:daily:…:bytecode:…`, abgefragt beim lokalen Resolver unbound, 3 s Zeitlimit):
+    - **aktuell** (lokal ≥ veröffentlicht): OK, auch wenn `daily` alt ist (Cisco hat nichts Neueres; ab 48 h mit Hinweis „ClamAV seit X h ohne neue Signaturen“). Erst nach **168 h** Stille WARN, weil dann die Quelle gestört sein kann (Metriken `daily_behind`, `upstream_quiet_hours`).
+    - **veraltet** (lokal < veröffentlicht): nach Alter von `daily` **WARN ab 48 h, CRIT ab 96 h** (Metrik `age_hours`). Das deckt einen freshclam ab, der läuft, aber nichts bekommt (Sperre bei Cisco, kein Netz).
+    - **unbekannt** (DNS-Abfrage gescheitert oder `upstream_check: false`): wie veraltet, nur das Alter zählt; der Grund steht im Text.
+  - Schwellen in `antivirus.signature_age` (`warn_hours`, `crit_hours`, `upstream_quiet_hours`, `upstream_check`, `extra_warn_hours`, `extra_crit_hours`).
   - freshclam-Container gescheitert (`failed`): CRIT.
-  - fangfrisch: letzter Lauf mit Fehler oder Timer-Lauf gescheitert: WARN; letzter fehlerfreier Lauf älter als 48 h WARN, 96 h CRIT (Metrik `extra_age_hours`); noch nie fehlerfrei und seit 96 h Fehler: CRIT.
+  - fangfrisch: letzter Lauf mit Fehler oder Timer-Lauf gescheitert: WARN; letzter fehlerfreier Lauf älter als 48 h WARN, 96 h CRIT (Metrik `extra_age_hours`, eigenständig: bewertet den Abruf, nicht das Alter der Dateien); noch nie fehlerfrei und seit 96 h Fehler: CRIT.
 
 Probleme stehen im Text vorne. Zum Prüfen der Schwellen verschiebt `HAVORA_ANTIVIRUS_NOW=<Unix-Zeit>` die Uhr (auch durch `havora status` hindurch). Ein eigener Checkmk-Local-Check entfällt.
 

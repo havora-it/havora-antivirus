@@ -40,10 +40,16 @@ Dienste für
 .B Virenscanner
 (clamd erreichbar, WARN solange antivirus.enabled fehlt) und
 .B Virensignaturen
-(Alter der täglichen Signaturen WARN ab 48 h, CRIT ab 96 h; freshclam
-gescheitert CRIT; fangfrisch mit Fehler WARN, letzter fehlerfreier Lauf
-WARN ab 48 h, CRIT ab 96 h). HAVORA_ANTIVIRUS_NOW (Unix-Zeit) verschiebt die
-Uhr zum Prüfen der Schwellen. Mit
+(lokaler Stand gegen die veröffentlichte Version im DNS-TXT-Record
+current.cvd.clamav.net, abgefragt beim lokalen Resolver: aktuell ist OK,
+egal wie alt, erst nach 168 h ohne neue Veröffentlichung WARN; liegt der
+Server zurück oder ist die Version nicht abfragbar, zählt das Alter der
+täglichen Signaturen: WARN ab 48 h, CRIT ab 96 h; freshclam gescheitert
+CRIT; fangfrisch mit Fehler WARN, letzter fehlerfreier Lauf WARN ab 48 h,
+CRIT ab 96 h; alle Schwellen in antivirus.signature_age).
+HAVORA_ANTIVIRUS_NOW (Unix-Zeit) verschiebt die Uhr zum Prüfen der
+Schwellen, HAVORA_ANTIVIRUS_UPSTREAM_CHECK=0 schaltet den Vergleich ab,
+HAVORA_ANTIVIRUS_RESOLVER (Adresse[:Port]) wählt den Resolver. Mit
 .B \-\-json
 als JSON-Dokument.
 .TP

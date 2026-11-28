@@ -65,8 +65,9 @@ healthy() {
 }
 answers() { sut "python3 -c 'import sys, yaml; p=\"/var/lib/havora/havora.yaml\"; d=yaml.safe_load(open(p)); $1; open(p, \"w\").write(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))'"; }
 no_warn() { sut "/usr/lib/check_mk_agent/local/havora | tee /dev/stderr | grep -q '^0 \"Havora Virensignaturen\"' && ! /usr/lib/check_mk_agent/local/havora | grep -v 'Havora Backup' | grep -E '^[123] '"; }
-# Zeile eines Dienstes aus havora status --checkmk (optional mit Uhr in Tagen voraus)
-cmk() { sut "HAVORA_ANTIVIRUS_NOW=\$((\$(date +%s) + ${2:-0} * 86400)) /usr/lib/check_mk_agent/local/havora | grep '\"Havora $1\"'"; }
+# Zeile eines Dienstes aus havora status --checkmk (optional mit Uhr in Tagen
+# voraus; $3 Wert für HAVORA_ANTIVIRUS_UPSTREAM_CHECK, Standard 0: nur das Alter zählt)
+cmk() { sut "HAVORA_ANTIVIRUS_UPSTREAM_CHECK=${3:-0} HAVORA_ANTIVIRUS_NOW=\$((\$(date +%s) + ${2:-0} * 86400)) /usr/lib/check_mk_agent/local/havora | grep '\"Havora $1\"'"; }
 # clamdscan über den Socket als Nutzer $1; Exit-Code 1 = Fund
 clamdscan_as() { sut "printf '%s' '$eicar' >/tmp/eicar.com && chmod 644 /tmp/eicar.com && runuser -u $1 -- clamdscan --config-file=/usr/share/havora-antivirus/clamdscan.conf --stream --no-summary /tmp/eicar.com"; }
 found_as() { clamdscan_as "$1" | tee /dev/stderr | grep -q FOUND; }
@@ -78,7 +79,7 @@ refused_as() { ! clamdscan_as "$1" && sut "runuser -u $1 -- python3 -c 'import s
 ct_scan() { sut "loginctl enable-linger $1; sleep 2; runuser -u $1 -- env XDG_RUNTIME_DIR=/run/user/\$(id -u $1) sh -c 'cd; podman run --rm -v /run/havora-antivirus/clamd.sock:/run/clamav/clamd.sock -v /tmp/eicar.com:/tmp/eicar.com:ro --entrypoint sh registry.havora-it.de/havora-antivirus/clamav:1.5 -c \"printf \\\"LocalSocket /run/clamav/clamd.sock\\n\\\" >/tmp/c.conf; clamdscan --config-file=/tmp/c.conf --stream --no-summary /tmp/eicar.com\"'; r=\$?; loginctl disable-linger $1; exit \$r" | tee /dev/stderr | grep -q FOUND; }
 ct_refused() { ! ct_scan "$1"; }
 # Zustand ($3) eines Dienstes in havora status --checkmk, Uhr $2 Tage voraus
-cmk_state() { cmk "$1" "$2" | tee /dev/stderr | grep -q "^$3 "; }
+cmk_state() { cmk "$1" "$2" "${4:-0}" | tee /dev/stderr | grep -q "^$3 "; }
 eicar_found() { sut "printf '%s' '$eicar' >/root/eicar.com && havora-antivirus scan /root/eicar.com; test \$? -eq 1" | tee /dev/stderr | grep -qi 'eicar.* GEFUNDEN'; }
 
 echo "== VM $vmid ($ip) mit bashclub OS aus der ISO"
@@ -139,6 +140,10 @@ check "Checkmk (havora status): ohne WARN/CRIT, Virensignaturen OK" no_warn
 check "Virensignaturen OK mit Alter" cmk_state Virensignaturen 0 0
 check "Virensignaturen nach 3 Tagen: WARN" cmk_state Virensignaturen 3 1
 check "Virensignaturen nach 5 Tagen: CRIT" cmk_state Virensignaturen 5 2
+# Mit Vergleich gegen current.cvd.clamav.net: frisch geladen = aktuell, also
+# auch nach 5 Tagen OK (ClamAV hat nichts Neueres), nach 8 Tagen Stille WARN
+check "Virensignaturen aktuell nach 5 Tagen: OK" cmk_state Virensignaturen 5 0 1
+check "Virensignaturen aktuell nach 8 Tagen Stille: WARN" cmk_state Virensignaturen 8 1 1
 check "--json: module:antivirus/Virensignaturen" sut "havora status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[x for x in d[\"checks\"] if x[\"id\"].startswith(\"module:antivirus/\")]; print(c); assert [x[\"name\"] for x in c] == [\"Virenscanner\", \"Virensignaturen\"] and all(x[\"state\"] == 0 for x in c)'"
 check "fangfrisch-Fehler: WARN" sut "cp /srv/hv/antivirus/fangfrisch/state.json /root/state.json && python3 -c 'import json; p=\"/srv/hv/antivirus/fangfrisch/state.json\"; d=json.load(open(p)); d.update(ok=False, text=\"Test: 404\"); json.dump(d, open(p, \"w\"))' && havora status --checkmk | grep '\"Havora Virensignaturen\"' | tee /dev/stderr | grep -q '^1 .*letzter Lauf mit Fehler: Test: 404'; r=\$?; cp /root/state.json /srv/hv/antivirus/fangfrisch/state.json; exit \$r"
 check "havora-antivirus status --json" sut "havora-antivirus status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[\"state_text\"], d[\"databases\"][\"daily\"]); assert d[\"state\"] == 0 and d[\"enabled\"] and d[\"databases\"][\"daily\"][\"version\"] > 28000'"
