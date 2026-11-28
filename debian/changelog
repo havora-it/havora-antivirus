@@ -1,3 +1,18 @@
+havora-antivirus (0.5.0) unstable; urgency=medium
+
+  * Status „Virensignaturen“ vergleicht den lokalen Stand (main/daily) mit
+    der veröffentlichten Version (DNS-TXT current.cvd.clamav.net über den
+    lokalen Resolver): aktuell ist OK, auch wenn ClamAV länger nichts
+    Neues ausliefert; erst nach 7 Tagen Stille WARN. Liegt der Server
+    zurück oder scheitert die Abfrage, gilt das Alter wie bisher
+    (WARN 48 h, CRIT 96 h).
+  * Schema: antivirus.signature_age mit allen Schwellen (auch fangfrisch)
+    und Schalter upstream_check; antivirus.env trägt sie.
+  * E2E: Alterungsproben ohne Vergleich, zusätzlich aktuell nach 5 Tagen
+    OK und nach 8 Tagen WARN.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Sat, 28 Nov 2026 18:00:00 +0100
+
 havora-antivirus (0.4.1) unstable; urgency=medium
 
   * Schema: 1 Feld ohne description beschrieben (Feldreferenz im

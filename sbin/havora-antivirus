@@ -14,7 +14,10 @@
 Nur Standardbibliothek. Pfade lassen sich für Tests mit HAVORA_ANTIVIRUS_ROOT
 verschieben, fangfrisch mit HAVORA_ANTIVIRUS_FANGFRISCH ersetzen, der Socket
 von clamd mit HAVORA_ANTIVIRUS_CLAMD (Pfad), die Uhr mit HAVORA_ANTIVIRUS_NOW
-(Unix-Zeit, zum Prüfen der Schwellen).
+(Unix-Zeit, zum Prüfen der Schwellen), den DNS-Resolver für die
+veröffentlichte Version mit HAVORA_ANTIVIRUS_RESOLVER (Adresse[:Port], Standard:
+erster nameserver aus /etc/resolv.conf, also unbound); HAVORA_ANTIVIRUS_UPSTREAM_CHECK=0
+schaltet den Vergleich mit der veröffentlichten Version ab (nur das Alter zählt).
 """
 
 import argparse
@@ -30,21 +33,29 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ROOT = Path(os.environ.get("HAVORA_ANTIVIRUS_ROOT", "/"))
 FANGFRISCH = os.environ.get("HAVORA_ANTIVIRUS_FANGFRISCH", "fangfrisch")
 CLAMD = os.environ.get("HAVORA_ANTIVIRUS_CLAMD", "/run/havora-antivirus/clamd.sock")
 NOW = os.environ.get("HAVORA_ANTIVIRUS_NOW")
+RESOLVER = os.environ.get("HAVORA_ANTIVIRUS_RESOLVER")
 
 ENV_FILE = "/srv/hv/antivirus/etc/antivirus.env"
 DEFAULT_HOME = "/srv/hv/antivirus"
 TIMEOUT = 10                    # Sekunden für Verbindungen zu clamd
 CHUNK = 1 << 16                 # INSTREAM-Blockgröße
-# Schwellen in Stunden (WARN, CRIT): Alter der täglichen Signaturen (Cisco
-# veröffentlicht mehrmals täglich) und letzter fehlerfreier Lauf von
-# fangfrisch (Sanesecurity aktualisiert mehrmals täglich)
+# Schwellen in Stunden (WARN, CRIT), übersteuerbar in antivirus.env
+# (antivirus.signature_age): Alter der täglichen Signaturen, wenn der Server
+# hinter der veröffentlichten Version zurückliegt oder sie unbekannt ist,
+# und letzter fehlerfreier Lauf von fangfrisch (Sanesecurity aktualisiert
+# mehrmals täglich). UPSTREAM_QUIET: Stand ist aktuell, aber Cisco hat so
+# lange nichts Neues veröffentlicht (WARN: Quelle evtl. gestört)
 SIGNATURE_AGE = (48, 96)
 EXTRA_AGE = (48, 96)
+UPSTREAM_QUIET = 168
+# Veröffentlichte Versionen (TXT „ClamAV:main:daily:…:bytecode:…“)
+VERSION_RECORD = "current.cvd.clamav.net"
+DNS_TIMEOUT = 3
 USER = "hv-antivirus"
 FRESHCLAM_UNIT = "havora-antivirus-freshclam.service"
 FANGFRISCH_UNIT = "havora-antivirus-fangfrisch.service"
@@ -77,7 +88,118 @@ def settings():
         "enabled": values.get("HAVORA_ANTIVIRUS_ENABLED", "1") == "1",
         "answered": values.get("HAVORA_ANTIVIRUS_ANSWERED", "1") == "1",
         "home": values.get("HAVORA_ANTIVIRUS_HOME", DEFAULT_HOME),
+        "age": (_hours(values, "HAVORA_ANTIVIRUS_AGE_WARN", SIGNATURE_AGE[0]),
+                _hours(values, "HAVORA_ANTIVIRUS_AGE_CRIT", SIGNATURE_AGE[1])),
+        "extra_age": (_hours(values, "HAVORA_ANTIVIRUS_EXTRA_AGE_WARN", EXTRA_AGE[0]),
+                      _hours(values, "HAVORA_ANTIVIRUS_EXTRA_AGE_CRIT", EXTRA_AGE[1])),
+        "quiet": _hours(values, "HAVORA_ANTIVIRUS_UPSTREAM_QUIET", UPSTREAM_QUIET),
+        "upstream_check": os.environ.get("HAVORA_ANTIVIRUS_UPSTREAM_CHECK",
+                                         values.get("HAVORA_ANTIVIRUS_UPSTREAM_CHECK", "1")) == "1",
     }
+
+
+def _hours(values, key, default):
+    try:
+        return max(int(values.get(key, default)), 1)
+    except ValueError:
+        return default
+
+
+# --- Veröffentlichte Version (DNS) --------------------------------------------
+
+def _resolver():
+    """(Adresse, Port) des Resolvers: HAVORA_ANTIVIRUS_RESOLVER oder resolv.conf."""
+    spec = RESOLVER
+    if not spec:
+        try:
+            for line in path("/etc/resolv.conf").read_text().splitlines():
+                fields = line.split()
+                if len(fields) >= 2 and fields[0] == "nameserver":
+                    spec = fields[1]
+                    break
+        except OSError:
+            pass
+    spec = spec or "127.0.0.1"
+    if spec.count(":") == 1:
+        host, _, port = spec.partition(":")
+        return host, int(port)
+    return spec.strip("[]"), 53
+
+
+def dns_query(name, qid):
+    """DNS-Anfrage (TXT, IN, Rekursion erwünscht) als Bytes."""
+    labels = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.rstrip(".").split("."))
+    return struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + labels + b"\0" + struct.pack(">HH", 16, 1)
+
+
+def _skip_name(data, pos):
+    while True:
+        n = data[pos]
+        if n & 0xC0 == 0xC0:
+            return pos + 2
+        if n == 0:
+            return pos + 1
+        pos += n + 1
+
+
+def parse_txt_response(data, qid):
+    """TXT-Strings aus einer DNS-Antwort; Error bei falscher ID, Fehlercode oder Kürzung."""
+    if len(data) < 12:
+        raise Error("DNS-Antwort zu kurz")
+    rid, flags, qd, an = struct.unpack(">HHHH", data[:8])
+    if rid != qid:
+        raise Error("DNS-Antwort mit falscher ID")
+    if flags & 0x0200:
+        raise Error("DNS-Antwort gekürzt")
+    rcode = flags & 0x000F
+    if rcode:
+        raise Error({2: "SERVFAIL", 3: "NXDOMAIN", 5: "REFUSED"}.get(rcode, f"rcode {rcode}"))
+    try:
+        pos = 12
+        for _ in range(qd):
+            pos = _skip_name(data, pos) + 4
+        texts = []
+        for _ in range(an):
+            pos = _skip_name(data, pos)
+            rtype, _cls, _ttl, length = struct.unpack(">HHIH", data[pos:pos + 10])
+            pos += 10
+            rdata, pos = data[pos:pos + length], pos + length
+            if pos > len(data):
+                raise IndexError("Record über das Ende hinaus")
+            if rtype == 16:
+                i, parts = 0, []
+                while i < len(rdata):
+                    n = rdata[i]
+                    parts.append(rdata[i + 1:i + 1 + n].decode("ascii", "replace"))
+                    i += 1 + n
+                texts.append("".join(parts))
+        return texts
+    except (IndexError, struct.error) as e:
+        raise Error(f"DNS-Antwort unlesbar: {e}") from None
+
+
+def published_versions(name=VERSION_RECORD, timeout=DNS_TIMEOUT):
+    """Von ClamAV veröffentlichte Versionen {"main", "daily", "bytecode"} aus dem TXT-Record."""
+    host, port = _resolver()
+    qid = int.from_bytes(os.urandom(2), "big")
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        try:
+            s.sendto(dns_query(name, qid), (host, port))
+            data = s.recv(4096)
+        except OSError as e:
+            raise Error(f"Resolver {host} antwortet nicht ({e})") from None
+    for text in parse_txt_response(data, qid):
+        fields = text.split(":")
+        try:
+            result = {"main": int(fields[1]), "daily": int(fields[2])}
+        except (IndexError, ValueError):
+            continue
+        if len(fields) > 7 and fields[7].isdigit():
+            result["bytecode"] = int(fields[7])
+        return result
+    raise Error(f"kein lesbarer TXT-Record {name}")
 
 
 # --- Signaturen ---------------------------------------------------------------
@@ -322,6 +444,49 @@ def _scanner(conf, clamd):
     return ("antivirus", WARN if undecided else OK, "Virenscanner", f"{undecided}clamd: {version}", "-")
 
 
+def _official(conf, dbs, now, metrics, published=None):
+    """(Zustand, Text) der offiziellen Signaturen: lokaler Stand gegen veröffentlichten.
+
+    Lokal so neu wie veröffentlicht: OK, egal wie alt (Cisco hat nichts
+    Neueres), erst nach conf["quiet"] Stunden Stille WARN. Lokal älter oder
+    veröffentlichte Version unbekannt (DNS gestört, Prüfung aus): nach Alter
+    WARN/CRIT (conf["age"]).
+    """
+    daily = dbs["daily"]
+    warn, crit = conf["age"]
+    age = max((now - daily["built"]) / 3600, 0)
+    built = datetime.datetime.fromtimestamp(daily["built"], datetime.timezone.utc)
+    local = {n: (dbs[n] or {}).get("version") for n in DATABASES}
+    summary = (f"daily {daily['version']} vom {built:%Y-%m-%d %H:%M} UTC ({age:.0f} h alt), "
+               f"main {local['main']}, {sum(d['signatures'] for d in dbs.values() if d)} Signaturen")
+    upstream, note = None, ""
+    if conf.get("upstream_check", True):
+        try:
+            upstream = (published or published_versions)()
+        except (Error, OSError) as e:
+            note = f"; veröffentlichte Version unbekannt ({VERSION_RECORD}: {e})"
+    else:
+        note = "; Vergleich mit veröffentlichter Version abgeschaltet"
+    if upstream is not None:
+        behind = [n for n in ("main", "daily") if (local[n] or 0) < upstream[n]]
+        metrics.append(f"daily_behind={max(upstream['daily'] - daily['version'], 0)}")
+        if not behind:
+            quiet = conf["quiet"]
+            metrics.append(f"upstream_quiet_hours={age:.1f};{quiet}")
+            text = f"{summary}, aktuell (veröffentlicht daily {upstream['daily']})"
+            if age >= quiet:
+                return (WARN, f"{text}; ClamAV veröffentlicht seit {age:.0f} h keine neuen Signaturen "
+                              f"(WARN ab {quiet} h, Quelle gestört?)")
+            if age >= warn:
+                text += f"; ClamAV seit {age:.0f} h ohne neue Signaturen"
+            return (OK, text)
+        metrics.append(f"age_hours={age:.1f};{warn};{crit}")
+        lag = ", ".join(f"{n} {local[n]} < {upstream[n]}" for n in behind)
+        return (_level(age, (warn, crit)), f"{summary}, veraltet ({lag} veröffentlicht; WARN ab {warn} h, CRIT ab {crit} h)")
+    metrics.append(f"age_hours={age:.1f};{warn};{crit}")
+    return (_level(age, (warn, crit)), f"{summary} (WARN ab {warn} h, CRIT ab {crit} h){note}")
+
+
 def _signatures(conf, now, units):
     """Ein Dienst: Alter der offiziellen Signaturen, freshclam, fangfrisch (Zusatzsignaturen)."""
     if conf is None:
@@ -340,14 +505,7 @@ def _signatures(conf, now, units):
     elif dbs["daily"]["built"] is None:
         parts.append((UNKNOWN, f"daily {dbs['daily']['version']}: Erstellungszeit unbekannt"))
     else:
-        daily = dbs["daily"]
-        age = max((now - daily["built"]) / 3600, 0)
-        built = datetime.datetime.fromtimestamp(daily["built"], datetime.timezone.utc)
-        parts.append((_level(age, SIGNATURE_AGE),
-                      f"daily {daily['version']} vom {built:%Y-%m-%d %H:%M} UTC ({age:.0f} h alt, WARN ab "
-                      f"{SIGNATURE_AGE[0]} h, CRIT ab {SIGNATURE_AGE[1]} h), main {dbs['main']['version']}, "
-                      f"{sum(d['signatures'] for d in dbs.values() if d)} Signaturen"))
-        metrics.append(f"age_hours={age:.1f};{SIGNATURE_AGE[0]};{SIGNATURE_AGE[1]}")
+        parts.append(_official(conf, dbs, now, metrics))
 
     # freshclam (Container, Dauerbetrieb): gescheitert = CRIT
     fc = units(FRESHCLAM_UNIT, USER)
@@ -366,13 +524,14 @@ def _signatures(conf, now, units):
         state = read_state(home)
         ff = units(FANGFRISCH_UNIT) or {}
         if not state.get("last_ok"):
-            late = state.get("last_run") and now - state["last_run"] > EXTRA_AGE[1] * 3600
+            late = state.get("last_run") and now - state["last_run"] > conf["extra_age"][1] * 3600
             parts.append((CRIT if late else WARN,
                           f"fangfrisch: noch kein fehlerfreier Lauf ({state.get('text') or 'noch kein Lauf'})"))
         else:
             age = max((now - state["last_ok"]) / 3600, 0)
-            metrics.append(f"extra_age_hours={age:.1f};{EXTRA_AGE[0]};{EXTRA_AGE[1]}")
-            level = _level(age, EXTRA_AGE)
+            extra = conf["extra_age"]
+            metrics.append(f"extra_age_hours={age:.1f};{extra[0]};{extra[1]}")
+            level = _level(age, extra)
             text = f"fangfrisch ({', '.join(sources)}): {len(files)} Datei(en), fehlerfrei vor {age:.1f} h"
             if not state.get("ok", True):
                 level = max(level, WARN)

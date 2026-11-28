@@ -291,3 +291,16 @@ def test_status_checks():
     program = MODULE / "bin" / "status"
     assert program.stat().st_mode & 0o111
     assert "havora-antivirus status" in program.read_text()
+
+
+def test_signature_age_env():
+    default = render("antivirus.env.j2", config({"enabled": True}))
+    for key, value in (("AGE_WARN", "48"), ("AGE_CRIT", "96"), ("UPSTREAM_QUIET", "168"),
+                       ("UPSTREAM_CHECK", "1"), ("EXTRA_AGE_WARN", "48"), ("EXTRA_AGE_CRIT", "96")):
+        assert setting(default, f"HAVORA_ANTIVIRUS_{key}") == value
+    custom = render("antivirus.env.j2", config({"enabled": True, "signature_age": {
+        "warn_hours": 24, "crit_hours": 30, "upstream_quiet_hours": 72, "upstream_check": False,
+        "extra_warn_hours": 6, "extra_crit_hours": 12}}))
+    for key, value in (("AGE_WARN", "24"), ("AGE_CRIT", "30"), ("UPSTREAM_QUIET", "72"),
+                       ("UPSTREAM_CHECK", "0"), ("EXTRA_AGE_WARN", "6"), ("EXTRA_AGE_CRIT", "12")):
+        assert setting(custom, f"HAVORA_ANTIVIRUS_{key}") == value

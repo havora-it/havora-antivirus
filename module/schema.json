@@ -145,6 +145,53 @@
               "description": "InterServer/MailBaby (Webshells, Malware-Hashes); Nutzungsbedingungen unbekannt, erst nach Klärung einschalten (Standard aus)"
             }
           }
+        },
+        "signature_age": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Schwellen der Prüfung „Virensignaturen“ in havora status (Stunden). Der lokale Stand der offiziellen Signaturen wird mit der von ClamAV veröffentlichten Version verglichen (DNS-TXT current.cvd.clamav.net über den lokalen Resolver). Ist der Server aktuell, zählt das Alter nicht, nur sehr lange Stille der Quelle (upstream_quiet_hours). Liegt er zurück oder ist die veröffentlichte Version nicht abfragbar, gelten warn_hours und crit_hours.",
+          "properties": {
+            "warn_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "default": 48,
+              "description": "WARN, wenn die täglichen Signaturen (daily) so viele Stunden alt sind und der Server hinter der veröffentlichten Version liegt (bzw. sie unbekannt ist)"
+            },
+            "crit_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "default": 96,
+              "description": "CRIT ab diesem Alter der täglichen Signaturen unter denselben Bedingungen wie warn_hours"
+            },
+            "upstream_quiet_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "default": 168,
+              "description": "WARN, wenn der Server aktuell ist, ClamAV aber so viele Stunden keine neuen Signaturen veröffentlicht hat (Quelle evtl. gestört; Standard 7 Tage)"
+            },
+            "upstream_check": {
+              "type": "boolean",
+              "default": true,
+              "description": "Lokalen Stand mit der veröffentlichten Version vergleichen. false (z. B. ohne DNS nach außen): nur das Alter zählt, wie mit warn_hours und crit_hours"
+            },
+            "extra_warn_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "default": 48,
+              "description": "WARN, wenn fangfrisch (Zusatzsignaturen) so viele Stunden nicht fehlerfrei lief"
+            },
+            "extra_crit_hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8760,
+              "default": 96,
+              "description": "CRIT ab so vielen Stunden ohne fehlerfreien Lauf von fangfrisch"
+            }
+          }
         }
       }
     }
