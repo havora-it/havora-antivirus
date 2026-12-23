@@ -41,6 +41,12 @@ notices:
 # Entscheidung des Kunden) und Virensignaturen (Alter, freshclam, fangfrisch)
 status_checks:
   - run: bin/status
+# Stufe für Neustarts (ADR 0058, havora-core >= 0.185.0): wann außerhalb des
+# Wartungsfensters neu gestartet werden darf.
+# Neue Signaturen lädt clamd selbst; ein Neustart (neues Image, neue
+# Konfiguration) dauert, Mail wird so lange vorläufig abgewiesen: window
+restart:
+  default: window
 files:
   # Schalter und Pfade für havora-antivirus (fangfrisch als hv-antivirus,
   # status); immer vorhanden, auch wenn ClamAV abgeschaltet ist. Im Home,
