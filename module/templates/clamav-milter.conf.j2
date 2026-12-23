@@ -1,0 +1,20 @@
+# Von havora verwaltet (Modul antivirus) – nicht von Hand ändern.
+# clamav-milter für Stalwart (havora-mail): Socket im Verzeichnis
+# /run/havora-antivirus (0750 hv-antivirus:hv-av-scan, der Zugriff hängt am
+# Verzeichnis), clamd über seinen Socket daneben
+Foreground yes
+MilterSocket unix:/run/clamav/milter.sock
+MilterSocketMode 666
+FixStaleSocket yes
+ClamdSocket unix:/run/clamav/clamd.sock
+# Infizierte Mail mit 550 abweisen, bei Fehlern (clamd weg) 451
+OnClean Accept
+OnInfected Reject
+OnFail Defer
+RejectMsg Nachricht enthaelt Schadsoftware (%v)
+AddHeader Replace
+ReportHostname {{ hostname('mail') }}
+LogSyslog no
+LogInfected Basic
+LogClean Off
+MaxFileSize {{ config.antivirus.limits.max_file_size_mb }}M

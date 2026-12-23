@@ -6,6 +6,7 @@ Virenscanner für Havora Workspace: Paket `havora-antivirus` (Modul `antivirus`,
 |---|---|---|
 | `havora-antivirus-clamd` | Quadlet, Image `havora-antivirus/clamav:1.5`, ohne Netz | Scan-Dienst für andere Module (Mail, Dateiablage) nur über den Unix-Socket `/run/havora-antivirus/clamd.sock` |
 | `havora-antivirus-freshclam` | Quadlet, dasselbe Image | offizielle Signaturen von `database.clamav.net`, `antivirus.freshclam.checks` Abrufe am Tag |
+| `havora-antivirus-milter` | Quadlet, dasselbe Image, ohne Netz, nur wenn havora-mail aktiv ist | clamav-milter für Stalwart (ADR 0055): Unix-Socket `/run/havora-antivirus/milter.sock`, fragt clamd über dessen Socket; infizierte Mail 550, clamd weg 451. havora-mail reicht `127.0.0.1:7359` (Stalwart kann Milter nur per TCP) an den Socket weiter. Bis havora-antivirus 0.5 lief der Milter bei `hv-mail` mit eigener Kopie des Images |
 | `havora-antivirus-fangfrisch.timer` | systemd auf dem Host, Debian-Paket `fangfrisch`, als `hv-antivirus` | Zusatzsignaturen alle 15 Minuten prüfen (Abstand je Quelle: `interval`) |
 | `havora-antivirus-rundir.service` | systemd auf dem Host (`systemd-tmpfiles`) | legt `/run/havora-antivirus` (0750 `hv-antivirus:hv-av-scan`) beim ersten `apply` an; beim Booten `systemd-tmpfiles-setup` |
 | `havora-antivirus status` | `status_checks` von havora-core (ab 0.10.0) | Dienste „Havora Virenscanner“ und „Havora Virensignaturen“ in `havora status` (`--checkmk`, `--json`, Tabelle) |
