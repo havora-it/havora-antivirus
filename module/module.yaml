@@ -1,8 +1,9 @@
 # Virenscanner (Paket havora-antivirus), rootless beim Dienstnutzer
 # hv-antivirus: clamd (Scan-Dienst für andere Module über den Unix-Socket
 # /run/havora-antivirus/clamd.sock, Zugriff für die Gruppe hv-av-scan),
-# freshclam (offizielle Signaturen) und fangfrisch (Zusatzsignaturen, Timer
-# auf dem Host). Der Kunde entscheidet mit antivirus.enabled, ob ClamAV
+# freshclam (offizielle Signaturen), fangfrisch (Zusatzsignaturen, Timer
+# auf dem Host) und clamav-milter für Stalwart (nur mit havora-mail, Socket
+# /run/havora-antivirus/milter.sock, ADR 0055). Der Kunde entscheidet mit antivirus.enabled, ob ClamAV
 # läuft (Bedarf etwa 1–1,5 GB RAM).
 name: antivirus
 package: havora-antivirus
@@ -21,7 +22,7 @@ datasets:
       "com.sun:auto-snapshot": "false"
       "bashclub:zsync": "false"
 requires: [host]
-healthchecks: [havora-antivirus-freshclam, havora-antivirus-clamd]
+healthchecks: [havora-antivirus-freshclam, havora-antivirus-clamd, havora-antivirus-milter]
 notices:
   # Ohne Antwort läuft ClamAV (nie stillschweigend aus). Die einzige WARN
   # kommt von havora status unter „Havora Virenscanner“ (bin/status); hier
@@ -61,6 +62,14 @@ files:
     mode: "0640"
     reload: [havora-antivirus-freshclam.service]
     restart: true
+  # Milter für Stalwart (ADR 0055): nur, wenn havora-mail aktiv ist
+  - template: clamav-milter.conf.j2
+    dest: "{{ home }}/etc/clamav-milter.conf"
+    when: "(config.antivirus.enabled is not defined or config.antivirus.enabled) and module_active('mail')"
+    owner: hv-antivirus
+    mode: "0640"
+    reload: [havora-antivirus-milter.service]
+    restart: true
   # Kann Zugangsdaten bezahlter Quellen enthalten
   - template: fangfrisch.conf.j2
     dest: "{{ home }}/etc/fangfrisch.conf"
@@ -72,6 +81,10 @@ quadlets:
     when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
   - file: havora-antivirus-clamd.container
     when: "config.antivirus.enabled is not defined or config.antivirus.enabled"
+  # Virenscan für Stalwart; vorher Container havora-mail-clamav bei hv-mail
+  # mit eigener Kopie des Images (bis havora-mail 0.59)
+  - file: havora-antivirus-milter.container
+    when: "(config.antivirus.enabled is not defined or config.antivirus.enabled) and module_active('mail')"
 enable:
   # Verzeichnis des Sockets (/run/havora-antivirus); beim Booten legt es
   # systemd-tmpfiles an, beim ersten apply diese Unit (vor den Containern)

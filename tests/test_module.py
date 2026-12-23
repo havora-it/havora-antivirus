@@ -52,10 +52,12 @@ def config(antivirus=None):
             "antivirus": defaults(SECTION, copy.deepcopy(antivirus))}
 
 
-def env(directory, conf):
+def env(directory, conf, active=("antivirus", "mail")):
     e = jinja2.Environment(loader=jinja2.FileSystemLoader(str(directory)), undefined=jinja2.StrictUndefined,
                            keep_trailing_newline=True, autoescape=False)
-    e.globals.update(config=conf, facts={}, module=META, home=HOME, secret=lambda name: f"geheim-{name}")
+    e.globals.update(config=conf, facts={}, module=META, home=HOME, secret=lambda name: f"geheim-{name}",
+                     module_active=lambda name: name in active,
+                     hostname=lambda name: f"{conf['domain']['hostnames'].get(name, name)}.{conf['domain']['primary']}")
     return e
 
 
@@ -64,8 +66,8 @@ def render(name, conf=None, quadlet=False):
     return env(MODULE / ("quadlet" if quadlet else "templates"), conf).get_template(name).render()
 
 
-def condition(text, conf):
-    return bool(env(MODULE, conf).compile_expression(text)())
+def condition(text, conf, active=("antivirus", "mail")):
+    return bool(env(MODULE, conf, active).compile_expression(text)())
 
 
 def setting(content, key):
@@ -111,7 +113,9 @@ def test_quadlet_rules_and_names(entry):
     assert setting(content, "Image") == "registry.havora-it.de/havora-antivirus/clamav:1.5"
     assert setting(content, "UserNS") == "keep-id"
     assert setting(content, "DropCapability") == "all"
-    assert setting(content, "ConditionPathIsMountPoint") == "%h/db"
+    if stem != "havora-antivirus-milter":
+        # Der Milter liest keine Signaturen (fragt clamd)
+        assert setting(content, "ConditionPathIsMountPoint") == "%h/db"
     for value in re.findall(r"^PublishPort=(.*)$", content, re.MULTILINE):
         assert value.startswith("127.0.0.1:"), value
 
@@ -127,6 +131,47 @@ def test_clamd_quadlet():
     assert setting(content, "Entrypoint") == "clamd"
     # Speicher: Datenbank etwa 1 GB, Grenze darüber
     assert setting(content, "MemoryHigh") == "1536M" and setting(content, "MemoryMax") == "2G"
+
+
+def test_milter_quadlet():
+    """clamav-milter für Stalwart (ADR 0055): selbes Image wie clamd, ohne Netz, nur Unix-Socket."""
+    content = render("havora-antivirus-milter.container", quadlet=True)
+    clamd = render("havora-antivirus-clamd.container", quadlet=True)
+    assert setting(content, "Image") == setting(clamd, "Image")
+    assert setting(content, "Entrypoint") == "clamav-milter"
+    assert setting(content, "Network") == "none" and "PublishPort" not in content
+    assert setting(content, "Volume") == "/run/havora-antivirus:/run/clamav"
+    assert "%h/etc/clamav-milter.conf:/etc/havora/clamav-milter.conf:ro" in content
+    assert setting(content, "After") == "havora-antivirus-clamd.service"
+    assert setting(content, "ReadOnly") == "true" and setting(content, "DropCapability") == "all"
+    assert "test -S /run/clamav/milter.sock" in setting(content, "HealthCmd")
+    assert "havora-antivirus-milter" in META["healthchecks"]
+
+
+def test_milter_conf():
+    c = conf_values(render("clamav-milter.conf.j2"))
+    assert c["MilterSocket"] == "unix:/run/clamav/milter.sock" and c["MilterSocketMode"] == "666"
+    assert c["ClamdSocket"] == "unix:/run/clamav/clamd.sock"
+    assert c["OnInfected"] == "Reject" and c["OnFail"] == "Defer" and c["OnClean"] == "Accept"
+    assert c["ReportHostname"] == "mail.muster.de" and c["MaxFileSize"] == "100M"
+    conf = config({"enabled": True, "limits": {"max_file_size_mb": 50}})
+    conf["domain"]["hostnames"] = {"mail": "post"}
+    c = conf_values(render("clamav-milter.conf.j2", conf))
+    assert c["ReportHostname"] == "post.muster.de" and c["MaxFileSize"] == "50M"
+
+
+def test_milter_only_with_mail():
+    """Ohne havora-mail kein Milter (Datei und Quadlet), clamd und freshclam bleiben."""
+    on = config({"enabled": True})
+    entries = [e for e in META["quadlets"] + META["files"] if "milter" in (e.get("file") or e.get("template"))]
+    assert len(entries) == 2
+    for entry in entries:
+        assert condition(entry["when"], on)
+        assert not condition(entry["when"], on, active=("antivirus",))
+        assert not condition(entry["when"], config({"enabled": False}))
+    for entry in META["quadlets"]:
+        if "milter" not in entry["file"]:
+            assert condition(entry["when"], on, active=("antivirus",))
 
 
 def test_freshclam_quadlet():

@@ -1,0 +1,52 @@
+# clamav-milter: Virenscan für Stalwart (havora-mail, ADR 0055). Läuft hier
+# neben clamd im selben Image (vorher als zweite Kopie bei hv-mail), ohne
+# Netz und ohne Signaturen: Er reicht die Mail über den Socket von clamd
+# weiter. Stalwart erreicht ihn nur über den Unix-Socket
+# /run/havora-antivirus/milter.sock (Verzeichnis 0750
+# hv-antivirus:hv-av-scan, ADR 0037); havora-mail hält dafür
+# 127.0.0.1:7359 (Stalwart kann Milter nur über TCP) und reicht die
+# Verbindungen an den Socket weiter. Infizierte Mail weist er ab (550), ist
+# clamd nicht erreichbar, vorläufig (451), nie ungeprüft zugestellt.
+[Unit]
+Description=Havora: Virenscan für Mail (clamav-milter)
+Wants=havora-antivirus-clamd.service
+After=havora-antivirus-clamd.service
+
+[Container]
+Image=registry.havora-it.de/havora-antivirus/clamav:1.5
+ContainerName=havora-antivirus-milter
+UserNS=keep-id
+Entrypoint=clamav-milter
+Exec=--config-file=/etc/havora/clamav-milter.conf
+Volume=%h/etc/clamav-milter.conf:/etc/havora/clamav-milter.conf:ro
+# Socket von clamd und eigener Socket im selben Verzeichnis
+# (systemd-tmpfiles, havora-antivirus.conf)
+Volume=/run/havora-antivirus:/run/clamav
+Network=none
+Environment=TZ={{ config.customer.timezone }}
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+LogDriver=journald
+LogOpt=tag=clamav-milter
+# Eigener Socket da und clamd dahinter erreichbar; clamdscan braucht eine
+# eigene Datei mit LocalSocket (die des Milters kennt es nicht), /tmp ist
+# ein tmpfs
+HealthCmd=sh -c 'test -S /run/clamav/milter.sock && printf "LocalSocket /run/clamav/clamd.sock\n" >/tmp/clamd.conf && clamdscan --config-file=/tmp/clamd.conf --ping 1'
+HealthInterval=30s
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthRetries=3
+Notify=healthy
+HealthOnFailure=kill
+AutoUpdate=registry
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=300
+MemoryHigh=96M
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target
