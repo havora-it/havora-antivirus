@@ -1,3 +1,11 @@
+havora-antivirus (0.7.0) unstable; urgency=medium
+
+  * Stufe window (ADR 0058): Neustart dauert, Mail wird so lange
+    vorläufig abgewiesen.
+  * Braucht havora-core >= 0.185.0 (restart im Modulvertrag).
+
+ -- Thorsten Spille <thorsten@spille-it.de>  Wed, 23 Dec 2026 14:00:00 +0100
+
 havora-antivirus (0.6.0) unstable; urgency=medium
 
   * clamav-milter für Stalwart läuft jetzt hier (Container

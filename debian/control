@@ -12,7 +12,7 @@ Rules-Requires-Root: no
 Package: havora-antivirus
 Architecture: all
 Depends: fangfrisch,
-         havora-core (>= 0.138.0),
+         havora-core (>= 0.185.0),
          havora-host (>= 0.5.0),
          passwd,
          podman,
